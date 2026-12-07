@@ -239,6 +239,11 @@ private:
     bool ready_ = false;
 };
 
+static bool file_exists(const char *filename) {
+    struct stat st;
+    return stat(filename, &st) == 0;
+}
+
 static bool write_file(const char *path, const void *data, size_t size) {
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return false;
