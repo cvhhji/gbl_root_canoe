@@ -1554,7 +1554,7 @@ function renderStatus(status) {
   const canOperate = !state.compatibilityError && hasValidStatus(status);
   elements.flashButton.disabled = run || !canOperate;
   elements.bdsToolsButton.disabled = run || !canOperate;
-  elements.patchPartButton.disabled = run || !canOperate;
+  elements.patchPartButton.disabled = run || !canOperate || !getSelectedPatchName();
   elements.clearLogButton.disabled = run || !canOperate;
   renderTable(cur, tar);
 }
@@ -1899,6 +1899,9 @@ async function init() {
   });
 
   elements.patchPartButton.addEventListener("click", () => openConfirmModal("patch-part"));
+  elements.patchVendorBootCheckbox.addEventListener("change", () => {
+    if (state.status) renderStatus(state.status);
+  });
   elements.clearLogButton.addEventListener("click", clearLog);
   elements.cancelConfirmButton.addEventListener("click", closeConfirmModal);
   elements.nextConfirmButton.addEventListener("click", handleConfirmProgress);
