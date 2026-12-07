@@ -1,5 +1,9 @@
 # 仓库贡献者 / Repository Contributors
 
+## XingChenRS@github
+
+[qc-hawi-customloader](https://github.com/XingChenRS/qc-hawi-customloader) 提供加载器两处补丁的设计参考。本仓库按指令特征适配，未打包其预编译驱动。
+
 ## superturtlee@github  
 主体代码编写，内嵌反汇编引擎和自动补丁器  
 Primary code author, embedded disassembly engine and auto-patcher

@@ -1197,8 +1197,6 @@ const i18n = {
     updateEfisp: "更新 efisp（默认开启）",
     debugMode: "调试模式（仅处理不刷写，efisp 目录使用模块 tmp/efisp）",
     lblPatchVendorBoot: "修补 vendor_boot 分区",
-    lblPatchSuper: "修补 super 分区",
-    patchMutualTip: "vendor_boot 和 super 仅可选择一项",
     warning: "刷写对象是 bootloader 相关分区，风险较高。开始前请确认镜像与机型严格匹配。",
     imageMap: "镜像映射",
     partition: "分区名",
@@ -1281,8 +1279,6 @@ const i18n = {
     updateEfisp: "Update efisp (on by default)",
     debugMode: "Debug Mode (process only, no flash; efisp dir uses module tmp/efisp)",
     lblPatchVendorBoot: "Patch vendor_boot partition",
-    lblPatchSuper: "Patch super partition",
-    patchMutualTip: "Only one of vendor_boot / super can be selected",
     warning: "Flashing bootloader partitions is high risk. Verify images match your device before starting.",
     imageMap: "Image Mapping",
     partition: "Partition",
@@ -1357,8 +1353,6 @@ const elements = {
   updateEfispCheckbox: document.getElementById("updateEfispCheckbox"),
   debugModeCheckbox: document.getElementById("debugModeCheckbox"),
   patchVendorBootCheckbox: document.getElementById("patchVendorBootCheckbox"),
-  patchSuperCheckbox: document.getElementById("patchSuperCheckbox"),
-  patchMutualTip: document.getElementById("patchMutualTip"),
   pageTitle: document.getElementById("pageTitle")
 };
 
@@ -1386,8 +1380,6 @@ function applyLanguage(lang) {
   setText("#lblUpdateEfisp", t.updateEfisp);
   setText("#lblDebugMode", t.debugMode);
   setText("#lblPatchVendorBoot", t.lblPatchVendorBoot);
-  setText("#lblPatchSuper", t.lblPatchSuper);
-  elements.patchMutualTip.textContent = t.patchMutualTip;
   setText("#lblWarning", t.warning);
   setText("#lblImageMap", t.imageMap);
   setText("#tblPartition", t.partition);
@@ -1668,14 +1660,12 @@ function closeConfirmModal() {
 function getPatchArgString() {
   const parts = [];
   if (elements.patchVendorBootCheckbox.checked) parts.push("vendor_boot=1");
-  if (elements.patchSuperCheckbox.checked) parts.push("super=1");
   if (elements.debugModeCheckbox.checked) parts.push("debug=1");
   return parts.join(",");
 }
 
 function getSelectedPatchName() {
   if (elements.patchVendorBootCheckbox.checked) return "vendor_boot";
-  if (elements.patchSuperCheckbox.checked) return "super";
   return "";
 }
 
@@ -1856,19 +1846,6 @@ async function manualRefresh() {
   }
   await poll();
 }
-function initPatchCheckboxMutual() {
-  elements.patchVendorBootCheckbox.addEventListener("change", () => {
-    if (elements.patchVendorBootCheckbox.checked) {
-      elements.patchSuperCheckbox.checked = false;
-    }
-  });
-  elements.patchSuperCheckbox.addEventListener("change", () => {
-    if (elements.patchSuperCheckbox.checked) {
-      elements.patchVendorBootCheckbox.checked = false;
-    }
-  });
-}
-
 async function init() {
   elements.themeButton.addEventListener("click", toggleTheme);
   themeQuery.addEventListener("change", event => {
@@ -1887,7 +1864,6 @@ async function init() {
     }
     state.moduleDir = info.moduleDir;
     state.scriptPath = `${state.moduleDir}/bin/bl_flasher.sh`;
-    initPatchCheckboxMutual();
     try {
       const pending = JSON.parse(localStorage.getItem("blFlasherPendingTask") || "null");
       state.activeTaskId = pending?.taskId || localStorage.getItem("blFlasherPendingTaskId") || "";
@@ -2007,13 +1983,6 @@ init();
         <input id="patchVendorBootCheckbox" type="checkbox" />
         <span id="lblPatchVendorBoot">修补 vendor_boot 分区</span>
       </label>
-
-      <label class="option-check" for="patchSuperCheckbox">
-        <input id="patchSuperCheckbox" type="checkbox" />
-        <span id="lblPatchSuper">修补 super 分区</span>
-      </label>
-
-      <p class="caption hint-text" id="patchMutualTip">vendor_boot 和 super 仅可选择一项</p>
 
       <p class="warning-copy" id="lblWarning">
         刷写对象是 bootloader 相关分区，风险较高。开始前请确认镜像与机型严格匹配。

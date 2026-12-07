@@ -246,6 +246,7 @@ GetPartitionIndex (CHAR16 *PartitionName);
 BOOLEAN
 PartitionHasMultiSlot (CONST CHAR16 *Pname);
 EFI_STATUS EnumeratePartitions (VOID);
+BOOLEAN PartitionUsesGenericEnumeration (VOID);
 VOID UpdatePartitionEntries (VOID);
 VOID UpdatePartitionAttributes (UINT32 UpdateType);
 VOID FindPtnActiveSlot (VOID);

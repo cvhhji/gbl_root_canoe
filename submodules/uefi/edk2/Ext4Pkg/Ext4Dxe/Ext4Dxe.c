@@ -179,12 +179,6 @@ Ext4Stop (
 
   HasDiskIo2 = Ext4DiskIo2 (Partition) != NULL;
 
-  Status = Ext4UnmountAndFreePartition (Partition);
-
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-
   Status = gBS->UninstallMultipleProtocolInterfaces (
                   ControllerHandle,
                   &gEfiSimpleFileSystemProtocolGuid,
@@ -196,7 +190,10 @@ Ext4Stop (
     return Status;
   }
 
-  // Close all open protocols (DiskIo, DiskIo2, BlockIo)
+  Status = Ext4UnmountAndFreePartition (Partition);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
 
   Status = gBS->CloseProtocol (
                   ControllerHandle,

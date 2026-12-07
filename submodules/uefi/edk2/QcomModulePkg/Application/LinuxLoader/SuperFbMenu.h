@@ -148,7 +148,7 @@ SfbLocateVolumes (OUT EFI_HANDLE **Handles, OUT UINTN *Count);
 
 /* TRUE when the volume handle's block device holds a FAT32 file system. */
 BOOLEAN
-SfbIsFat32Volume (IN EFI_HANDLE Volume);
+SfbIsFatVolume (IN EFI_HANDLE Volume);
 
 /* TRUE when the volume handle's block device holds an ext4 file system. */
 BOOLEAN

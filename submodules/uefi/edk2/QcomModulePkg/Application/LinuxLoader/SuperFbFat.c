@@ -227,19 +227,30 @@ SfbLe32 (IN CONST UINT8 *Sector, IN UINTN Offset)
  * as a second opinion for images that fill it in but lay out the BPB oddly.
  */
 BOOLEAN
-SfbIsFat32Volume (IN EFI_HANDLE Volume)
+SfbIsFatVolume (IN EFI_HANDLE Volume)
 {
   EFI_STATUS             Status;
   EFI_BLOCK_IO_PROTOCOL  *BlockIo = NULL;
   UINT8                  *Sector;
   UINTN                  SectorSize;
   UINT16                 BytesPerSec;
-  BOOLEAN                IsFat32 = FALSE;
+  UINT32                 SectorsPerCluster;
+  UINT32                 Reserved;
+  UINT32                 FatCount;
+  UINT32                 RootEntries;
+  UINT32                 Total;
+  UINT32                 FatSize;
+  UINT32                 RootSectors;
+  UINT64                 Metadata;
+  UINT64                 Clusters;
+  UINT64                 Required;
+  BOOLEAN                Fat32;
+  BOOLEAN                IsFat = FALSE;
 
   Status = gBS->HandleProtocol (Volume, &gEfiBlockIoProtocolGuid,
                                 (VOID **)&BlockIo);
   if (EFI_ERROR (Status) || BlockIo == NULL || BlockIo->Media == NULL) {
-    /* No block device behind it: this is not a partition at all. */
+
     return FALSE;
   }
 
@@ -248,7 +259,8 @@ SfbIsFat32Volume (IN EFI_HANDLE Volume)
   }
 
   SectorSize = BlockIo->Media->BlockSize;
-  if (SectorSize < 512) {
+  if (SectorSize < 512 || SectorSize > 4096 ||
+      (SectorSize & (SectorSize - 1)) != 0) {
     return FALSE;
   }
 
@@ -272,36 +284,74 @@ SfbIsFat32Volume (IN EFI_HANDLE Volume)
   }
 
   BytesPerSec = SfbLe16 (Sector, SFB_BPB_BYTES_PER_SEC);
-  if (BytesPerSec != 512 && BytesPerSec != 1024 &&
-      BytesPerSec != 2048 && BytesPerSec != 4096) {
+  if (BytesPerSec != SectorSize) {
     goto Done;
   }
 
-  /* FAT32 has no fixed-size root directory, no 16-bit FAT size and, past the
-   * 32MB mark, no 16-bit total sector count either. */
-  if (SfbLe16 (Sector, SFB_BPB_ROOT_ENT_CNT) == 0 &&
-      SfbLe16 (Sector, SFB_BPB_FAT_SZ_16) == 0 &&
-      SfbLe16 (Sector, SFB_BPB_TOT_SEC_16) == 0 &&
-      SfbLe32 (Sector, SFB_BPB_FAT_SZ_32) != 0) {
-    IsFat32 = TRUE;
+  SectorsPerCluster = Sector[13];
+  Reserved = SfbLe16 (Sector, 14);
+  FatCount = Sector[16];
+  RootEntries = SfbLe16 (Sector, SFB_BPB_ROOT_ENT_CNT);
+  Total = SfbLe16 (Sector, SFB_BPB_TOT_SEC_16);
+  if (Total != 0 && SfbLe32 (Sector, 32) != 0) {
     goto Done;
   }
-
-  if (CompareMem (Sector + SFB_BPB_FS_TYPE_32, "FAT32   ", 8) == 0) {
-    IsFat32 = TRUE;
+  if (Total == 0) {
+    Total = SfbLe32 (Sector, 32);
+  }
+  FatSize = SfbLe16 (Sector, SFB_BPB_FAT_SZ_16);
+  Fat32 = (BOOLEAN)(FatSize == 0);
+  if (Fat32) {
+    FatSize = SfbLe32 (Sector, SFB_BPB_FAT_SZ_32);
+  }
+  if (SectorsPerCluster == 0 || SectorsPerCluster > 128 ||
+      (SectorsPerCluster & (SectorsPerCluster - 1)) != 0 ||
+      SectorsPerCluster * BytesPerSec > 65536 || Reserved == 0 ||
+      FatCount == 0 || FatCount > 2 || Total == 0 || FatSize == 0 ||
+      Total - 1 > BlockIo->Media->LastBlock) {
+    goto Done;
+  }
+  RootSectors = (RootEntries * 32 + BytesPerSec - 1) / BytesPerSec;
+  Metadata = (UINT64)Reserved + (UINT64)FatCount * FatSize + RootSectors;
+  if (Metadata >= Total) {
+    goto Done;
+  }
+  Clusters = (Total - Metadata) / SectorsPerCluster;
+  if (Clusters == 0 || Clusters >= 0x0FFFFFF5) {
+    goto Done;
+  }
+  if (Fat32) {
+    UINT32 RootCluster = SfbLe32 (Sector, 44);
+    if (RootEntries != 0 || SfbLe16 (Sector, SFB_BPB_TOT_SEC_16) != 0 ||
+        SfbLe16 (Sector, 42) != 0 || Clusters < 65525 ||
+        RootCluster < 2 || RootCluster >= Clusters + 2) {
+      goto Done;
+    }
+    Required = (Clusters + 2) * 4;
+  } else {
+    if (RootEntries == 0 || Clusters >= 65525 ||
+        RootEntries * 32 % BytesPerSec != 0) {
+      goto Done;
+    }
+    Required = Clusters < 4085 ? ((Clusters + 2) * 3 + 1) / 2 :
+                                 (Clusters + 2) * 2;
+  }
+  if (Required <= (UINT64)FatSize * BytesPerSec) {
+    IsFat = TRUE;
+    goto Done;
   }
 
 Done:
   FreeAlignedPages (Sector, EFI_SIZE_TO_PAGES (SectorSize));
 
-  return IsFat32;
+  return IsFat;
 }
 
 /*
  * The ext4 superblock sits 1024 bytes into the partition and carries the
  * 0xEF53 signature at offset 56 within it (byte 1080). FAT32 volumes answer
  * FALSE here: their first few KiB are a boot sector and FATs, never an ext4
- * superblock, so this and SfbIsFat32Volume () partition the volume set
+ * superblock, so this and SfbIsFatVolume () partition the volume set
  * cleanly and a handle is never both.
  */
 BOOLEAN
@@ -446,7 +496,7 @@ SfbLocateVolumes (OUT EFI_HANDLE **Handles, OUT UINTN *Count)
    * it has no boot root to scan and nothing to browse, so it would only clutter
    * the menu. Anything else is dropped too. */
   for (Index = 0; Index < AllCount; Index++) {
-    if (SfbIsFat32Volume (All[Index]) ||
+    if (SfbIsFatVolume (All[Index]) ||
         (SfbIsExt4Volume (All[Index]) &&
          SfbVolumeHasDir (All[Index], L"\\efisp"))) {
       All[Kept++] = All[Index];

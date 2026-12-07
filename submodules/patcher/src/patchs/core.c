@@ -15,11 +15,19 @@ int32_t patch_abl_gbl(char* buffer, int32_t size) {
     return -1;
 }
 
-static const int16_t Original[] = {
-    -1, 0x00, 0x00, 0x34, 0x28, 0x00, 0x80, 0x52,
-    0x06, 0x00, 0x00, 0x14, 0xE8, -1, 0x40, 0xF9,
-    0x08, 0x01, 0x40, 0x39, 0x1F, 0x01, 0x00, 0x71,
-    0xE8, 0x07, 0x9F, 0x1A, 0x08, 0x79, 0x1F, 0x53
+static const int16_t Original[][32] = {
+    {
+        -1, 0x00, 0x00, 0x34, 0x28, 0x00, 0x80, 0x52,
+        0x06, 0x00, 0x00, 0x14, 0xE8, -1, 0x40, 0xF9,
+        0x08, 0x01, 0x40, 0x39, 0x1F, 0x01, 0x00, 0x71,
+        0xE8, 0x07, 0x9F, 0x1A, 0x08, 0x79, 0x1F, 0x53
+    },
+    {
+        -1, 0x00, 0x00, 0x34, 0x28, 0x00, 0x80, 0x52,
+        0x06, 0x00, 0x00, 0x14, 0xE8, -1, 0x40, 0xF9,
+        0x08, 0x01, 0x40, 0x39, 0x1F, 0x01, 0x00, 0x71,
+        0x48, 0x00, 0x80, 0x52, 0xE8, 0x03, 0x88, 0x1A
+    }
 };
 static const int16_t Patched[] = {
     -1, -1, -1, -1, 0x08, -1, -1, -1,
@@ -30,15 +38,20 @@ static const int16_t Patched[] = {
 
 int32_t patch_abl_bootstate(char* buffer, int32_t size,
                           int8_t* lock_register_num, int32_t* offset) {
-    int32_t pattern_len = sizeof(Original) / sizeof(int16_t);
+    int32_t pattern_len = sizeof(Original[0]) / sizeof(int16_t);
     int32_t patched_count = 0;
     if (size < pattern_len) return 0;
     for (int32_t i = 0; i <= size - pattern_len; ++i) {
-        bool match = true;
-        for (int32_t j = 0; j < pattern_len; ++j) {
-            if (Original[j] != -1 && (uint8_t)buffer[i + j] != (uint8_t)Original[j]) {
-                match = false; break;
+        bool match = false;
+        for (size_t variant = 0; variant < sizeof(Original) / sizeof(Original[0]); ++variant) {
+            bool variant_match = true;
+            for (int32_t j = 0; j < pattern_len; ++j) {
+                if (Original[variant][j] != -1 && (uint8_t)buffer[i + j] != (uint8_t)Original[variant][j]) {
+                    variant_match = false;
+                    break;
+                }
             }
+            if (variant_match) { match = true; break; }
         }
         if (match) {
             *lock_register_num = (int8_t)((uint8_t)buffer[i] & 0x1F);

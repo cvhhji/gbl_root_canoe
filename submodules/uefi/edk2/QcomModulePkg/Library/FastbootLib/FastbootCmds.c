@@ -148,6 +148,8 @@ STATIC CHAR8 StrSocVersion[MAX_RSP_SIZE];
 STATIC CHAR8 LogicalBlkSizeStr[MAX_RSP_SIZE];
 STATIC CHAR8 EraseBlkSizeStr[MAX_RSP_SIZE];
 STATIC CHAR8 MaxBufferSizeStr[MAX_RSP_SIZE];
+STATIC CHAR8 PartitionCountStr[MAX_RSP_SIZE];
+STATIC CHAR8 CurrentSlotStr[2];
 
 
 #define MAX_DISPLAY_PANEL_OVERRIDE 256
@@ -374,39 +376,55 @@ PartitionGetInfo (IN CHAR16 *PartitionName,
                   OUT EFI_BLOCK_IO_PROTOCOL **BlockIo,
                   OUT EFI_HANDLE **Handle)
 {
-  EFI_STATUS Status;
-  EFI_PARTITION_ENTRY *PartEntry;
-  UINT16 i;
+  EFI_PARTITION_ENTRY Entry;
+  EFI_BLOCK_IO_PROTOCOL *FoundBlock = NULL;
+  EFI_HANDLE *FoundHandle = NULL;
+  UINT32 i;
   UINT32 j;
-  /* By default the LunStart and LunEnd would point to '0' and max value */
-  UINT32 LunStart = 0;
-  UINT32 LunEnd = GetMaxLuns ();
+  UINT32 First = LunSet ? (UINT32)Lun : 0;
+  UINT32 Last = LunSet ? (UINT32)Lun + 1 : GetMaxLuns ();
+  CHAR16 Resolved[MAX_GPT_NAME_SIZE];
+  Slot Current;
 
-  /* If Lun is set in the Handle flash command then find the block io for that
-   * lun */
-  if (LunSet) {
-    LunStart = Lun;
-    LunEnd = Lun + 1;
+  if (PartitionName == NULL || BlockIo == NULL || Handle == NULL ||
+      Last > GetMaxLuns () || (LunSet && PartitionUsesGenericEnumeration ())) {
+    return EFI_INVALID_PARAMETER;
   }
-  for (i = LunStart; i < LunEnd; i++) {
+  *BlockIo = NULL;
+  *Handle = NULL;
+  for (i = First; i < Last; i++) {
     for (j = 0; j < Ptable[i].MaxHandles; j++) {
-      Status =
-          gBS->HandleProtocol (Ptable[i].HandleInfoList[j].Handle,
-                               &gEfiPartitionRecordGuid, (VOID **)&PartEntry);
-      if (EFI_ERROR (Status)) {
+      if (EFI_ERROR (ReadPartitionRecord (
+                       Ptable[i].HandleInfoList[j].Handle, &Entry)) ||
+          StrCmp (PartitionName, Entry.PartitionName) != 0) {
         continue;
       }
-      if (!(StrCmp (PartitionName, PartEntry->PartitionName))) {
-        *BlockIo = Ptable[i].HandleInfoList[j].BlkIo;
-        *Handle = Ptable[i].HandleInfoList[j].Handle;
-        return Status;
+      if (FoundHandle != NULL &&
+          FoundHandle != Ptable[i].HandleInfoList[j].Handle) {
+        return EFI_NO_MAPPING;
       }
+      FoundHandle = Ptable[i].HandleInfoList[j].Handle;
+      FoundBlock = Ptable[i].HandleInfoList[j].BlkIo;
     }
   }
-
-  DEBUG ((EFI_D_ERROR, "Partition not found : %s\n", PartitionName));
-  return EFI_NOT_FOUND;
+  if (FoundHandle == NULL || FoundBlock == NULL) {
+    if (!PartitionHasMultiSlot (PartitionName)) {
+      return EFI_NOT_FOUND;
+    }
+    Current = GetCurrentSlotSuffix ();
+    if (Current.Suffix[0] == 0 ||
+        StrLen (PartitionName) + 3 > ARRAY_SIZE (Resolved)) {
+      return EFI_NOT_READY;
+    }
+    StrCpyS (Resolved, ARRAY_SIZE (Resolved), PartitionName);
+    StrCatS (Resolved, ARRAY_SIZE (Resolved), Current.Suffix);
+    return PartitionGetInfo (Resolved, BlockIo, Handle);
+  }
+  *Handle = FoundHandle;
+  *BlockIo = FoundBlock;
+  return EFI_SUCCESS;
 }
+
 VOID RebootDevice (UINT8 RebootReason);
 
 #ifdef ENABLE_UPDATE_PARTITIONS_CMDS
@@ -1577,8 +1595,17 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   Token = StrStr (PartitionName, L":");
 
   if (Token) {
-    /* Skip past ":" to the lun number */
-    Token++;
+    *Token++ = 0;
+    if (*Token == 0) {
+      FastbootFail ("Invalid Lun number");
+      goto out;
+    }
+    for (CHAR16 *Digit = Token; *Digit != 0; Digit++) {
+      if (*Digit < L'0' || *Digit > L'9') {
+        FastbootFail ("Invalid Lun number");
+        goto out;
+      }
+    }
     Lun = StrDecimalToUintn (Token);
 
     if (Lun >= MAX_LUNS) {
@@ -1594,6 +1621,10 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   if ((!StrnCmp (PartitionName, L"partition", StrLen (L"partition"))) ||
        ((!StrnCmp (PartitionName, L"mibib", StrLen (L"mibib"))) &&
        (!AsciiStrnCmp (BootDeviceType, "NAND", AsciiStrLen ("NAND"))))) {
+    if (PartitionUsesGenericEnumeration ()) {
+      FastbootFail ("Storage LUN mapping unavailable for partition-table writes");
+      goto out;
+    }
     if (!AsciiStrnCmp (BootDeviceType, "UFS", AsciiStrLen ("UFS"))) {
       UfsGetSetBootLun (&UfsBootLun, TRUE); /* True = Get */
       if (UfsBootLun != 0x1) {
@@ -2194,6 +2225,12 @@ FastbootCmdsInit (VOID)
     return Status;
   }
 
+  Status = EnumeratePartitions ();
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_ERROR, "Fastboot partition discovery failed: %r\n", Status));
+  }
+  UpdatePartitionEntries ();
+
   /* Get the Max/Min download size for low memory */
   GetBufferSize (&MaxBufferSize, &MinBufferSize);
 
@@ -2326,7 +2363,6 @@ CmdGetVar (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
 {
   FASTBOOT_VAR *Var;
   CHAR16 PartNameUniStr[MAX_GPT_NAME_SIZE];
-  CHAR8 *Token = AsciiStrStr (Arg, "partition-");
 
   UpdateGetVarVariable ();
 
@@ -2335,17 +2371,15 @@ CmdGetVar (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
     return;
   }
 
-  if (Token) {
-    Token = AsciiStrStr (Arg, ":");
-    if (Token) {
-      Token = Token + AsciiStrLen (":");
-      if (AsciiStrLen (Token) >= ARRAY_SIZE (PartNameUniStr)) {
-        FastbootFail ("Invalid partition name");
-        return;
-      }
-
-      AsciiStrToUnicodeStr (Token, PartNameUniStr);
+  if (AsciiStrnCmp (Arg, "has-slot:", 9) == 0) {
+    if (AsciiStrLen (Arg + 9) == 0 ||
+        AsciiStrLen (Arg + 9) >= ARRAY_SIZE (PartNameUniStr)) {
+      FastbootFail ("Invalid partition name");
+      return;
     }
+    AsciiStrToUnicodeStr (Arg + 9, PartNameUniStr);
+    FastbootOkay (PartitionHasMultiSlot (PartNameUniStr) ? "yes" : "no");
+    return;
   }
 
   for (Var = Varlist; Var; Var = Var->next) {
@@ -2742,6 +2776,18 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
   FastbootPublishVar ("product", FullProduct);
 
   GetPartitionCount (&PartitionCount);
+  AsciiSPrint (PartitionCountStr, sizeof (PartitionCountStr), "%u", PartitionCount);
+  FastbootPublishVar ("partition-count", PartitionCountStr);
+  FastbootPublishVar ("is-userspace", "no");
+  if (PartitionHasMultiSlot (L"boot")) {
+    Slot Current = GetCurrentSlotSuffix ();
+    FastbootPublishVar ("slot-count", "2");
+    if (Current.Suffix[0] != 0) {
+      CurrentSlotStr[0] = (CHAR8)Current.Suffix[1];
+      CurrentSlotStr[1] = 0;
+      FastbootPublishVar ("current-slot", CurrentSlotStr);
+    }
+  }
   Status = PublishGetVarPartitionInfo (PublishedPartInfo, PartitionCount);
   if (Status != EFI_SUCCESS)
     DEBUG ((EFI_D_ERROR, "Failed to publish part info for all partitions\n"));

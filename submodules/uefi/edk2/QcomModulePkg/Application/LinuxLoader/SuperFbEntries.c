@@ -773,6 +773,15 @@ SfbResolveDefault (IN OUT SFB_MENU_STATE *Menu)
   }
   if (Menu->DefaultIndex == SFB_NO_INDEX) {
     for (Index = 0; Index < Menu->Count; Index++) {
+      if (Menu->Entry[Index].Kind == SfbEntryEfiFile &&
+          SfbIsExt4Volume (Menu->Entry[Index].Volume) &&
+          StrCmp (Menu->Entry[Index].Path, L"\\efisp\\boot.efi") == 0 &&
+          !Menu->Entry[Index].NoDefault) {
+        Menu->DefaultIndex = Index;
+        return;
+      }
+    }
+    for (Index = 0; Index < Menu->Count; Index++) {
       if (Menu->Entry[Index].Kind == SfbEntryEfiFile) {
         Menu->DefaultIndex = Index;
         break;
@@ -1115,18 +1124,16 @@ SfbLaunchDefaultEntry (VOID)
 
   SfbBuildMenu (&Menu);
 
-  /* Only a stored default boots unattended: the first-entry fallback that
-   * SfbResolveDefault records for the cursor is not enough, so an unconfigured
-   * device shows the menu rather than silently booting whatever it found. */
-  HasDefault = (BOOLEAN)(Menu.DefaultIsPersisted &&
-                         Menu.DefaultIndex != SFB_NO_INDEX);
+  HasDefault = (BOOLEAN)(Menu.DefaultIndex != SFB_NO_INDEX &&
+                         (Menu.DefaultIsPersisted ||
+                          (SfbIsExt4Volume (Menu.Entry[Menu.DefaultIndex].Volume) &&
+                           StrCmp (Menu.Entry[Menu.DefaultIndex].Path, L"\\efisp\\boot.efi") == 0 &&
+                           !Menu.Entry[Menu.DefaultIndex].NoDefault)));
 
   if (HasDefault) {
     DEBUG ((EFI_D_INFO, "SFB: launching default entry '%s'\n",
             Menu.Entry[Menu.DefaultIndex].Desc));
-    /* Returns only if the load failed or the image handed control back; the
-     * caller then drops into the menu. Unattended boot: do not clear the
-     * screen when announcing "Booting <name>". */
+
     SfbLaunchEntry (&Menu.Entry[Menu.DefaultIndex], FALSE, FALSE);
   }
 

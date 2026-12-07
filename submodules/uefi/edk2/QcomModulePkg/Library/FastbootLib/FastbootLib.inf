@@ -84,6 +84,8 @@
   UsbDescriptors.c
   FastbootCmds.c
   PartitionTableUpdate.c
+  PartitionRecord.c
+  PartitionSlots.c
   Board.c
   ThreadStack.c
   LinuxLoaderLib.c
@@ -104,6 +106,10 @@
 
 [LibraryClasses]
   AndroidToolsUi
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
   UefiApplicationEntryPoint
   UefiLib
   PcdLib
@@ -117,6 +123,7 @@
   gEfiBlockIoProtocolGuid
   gEfiDiskIoProtocolGuid
   gEfiPartitionRecordGuid
+  gEfiPartitionInfoProtocolGuid
   gEfiUsbDeviceProtocolGuid
   gEfiUsbfnIoProtocolGuid
   gEfiMemCardInfoProtocolGuid

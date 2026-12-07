@@ -246,4 +246,12 @@ WriteBlockToPartition (EFI_BLOCK_IO_PROTOCOL *BlockIo,
 
 VOID StoreRootDeviceType (VOID);
 
+EFI_STATUS
+ReadPartitionRecord (IN EFI_HANDLE Handle, OUT EFI_PARTITION_ENTRY *Entry);
+
+EFI_STATUS
+PartitionGetInfo (IN CHAR16 *PartitionName,
+                  OUT EFI_BLOCK_IO_PROTOCOL **BlockIo,
+                  OUT EFI_HANDLE **Handle);
+
 #endif

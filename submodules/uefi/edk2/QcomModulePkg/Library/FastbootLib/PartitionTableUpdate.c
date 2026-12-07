@@ -113,6 +113,7 @@ STATIC BOOLEAN ParseSecondaryGpt;
 struct StoragePartInfo Ptable[MAX_LUNS];
 struct PartitionEntry PtnEntries[MAX_NUM_PARTITIONS];
 STATIC UINT32 MaxLuns;
+STATIC BOOLEAN GenericEnumeration;
 UINT32 PartitionCount;
 STATIC struct PartitionEntry PtnEntriesBak[MAX_NUM_PARTITIONS];
 
@@ -153,42 +154,35 @@ GetPartitionIdxInLun (CHAR16 *Pname, UINT32 Lun)
   return INVALID_PTN;
 }
 
+BOOLEAN
+PartitionUsesGenericEnumeration (VOID)
+{
+  return GenericEnumeration;
+}
+
 VOID UpdatePartitionEntries (VOID)
 {
   UINT32 i;
   UINT32 j;
-  UINT32 Index = 0;
-  EFI_STATUS Status;
-  EFI_PARTITION_ENTRY *PartEntry;
+  EFI_PARTITION_ENTRY Entry;
 
   PartitionCount = 0;
-  /*Nullify the PtnEntries array before using it*/
-  gBS->SetMem ((VOID *)PtnEntries,
-               (sizeof (PtnEntries[0]) * MAX_NUM_PARTITIONS), 0);
-
+  ZeroMem (PtnEntries, sizeof (PtnEntries));
   for (i = 0; i < MaxLuns; i++) {
-    for (j = 0; (j < Ptable[i].MaxHandles) && (Index < MAX_NUM_PARTITIONS);
-         j++, Index++) {
-      Status =
-          gBS->HandleProtocol (Ptable[i].HandleInfoList[j].Handle,
-                               &gEfiPartitionRecordGuid, (VOID **)&PartEntry);
-      PartitionCount++;
-      if (EFI_ERROR (Status)) {
-        DEBUG ((EFI_D_VERBOSE, "Selected Lun : %d, handle: %d does not have "
-                               "partition record, ignore\n",
-                i, j));
-        PtnEntries[Index].lun = i;
+    for (j = 0; j < Ptable[i].MaxHandles; j++) {
+      if (EFI_ERROR (ReadPartitionRecord (
+                       Ptable[i].HandleInfoList[j].Handle, &Entry))) {
         continue;
       }
-
-      gBS->CopyMem ((&PtnEntries[Index]), PartEntry, sizeof (PartEntry[0]));
-      DEBUG ((EFI_D_VERBOSE, "[%a] Partition name is %s\n",
-                    __func__, PartEntry->PartitionName));
-      PtnEntries[Index].lun = i;
+      if (PartitionCount >= MAX_NUM_PARTITIONS) {
+        return;
+      }
+      CopyMem (&PtnEntries[PartitionCount].PartEntry, &Entry, sizeof (Entry));
+      PtnEntries[PartitionCount].lun = i;
+      PartitionCount++;
     }
   }
-  /* Back up the ptn entries */
-  gBS->CopyMem (PtnEntriesBak, PtnEntries, sizeof (PtnEntries));
+  CopyMem (PtnEntriesBak, PtnEntries, sizeof (PtnEntries));
 }
 
 INT32
@@ -217,6 +211,10 @@ GetStorageHandle (INT32 Lun, HandleInfo *BlockIoHandle, UINT32 *MaxHandles)
       gEfiUfsLU0Guid, gEfiUfsLU1Guid, gEfiUfsLU2Guid, gEfiUfsLU3Guid,
       gEfiUfsLU4Guid, gEfiUfsLU5Guid, gEfiUfsLU6Guid, gEfiUfsLU7Guid,
   };
+
+  if (GenericEnumeration) {
+    return EFI_UNSUPPORTED;
+  }
 
   Attribs |= BLK_IO_SEL_SELECT_ROOT_DEVICE_ONLY;
   HandleFilter.PartitionType = NULL;
@@ -523,6 +521,69 @@ Exit:
   }
 }
 
+STATIC EFI_STATUS
+EnumerateGenericPartitions (VOID)
+{
+  EFI_HANDLE *Handles = NULL;
+  UINTN Count = 0;
+  UINTN Index;
+  EFI_BLOCK_IO_PROTOCOL *Block;
+  EFI_PARTITION_ENTRY Entry;
+  EFI_STATUS Status;
+
+  ZeroMem (Ptable, sizeof (Ptable));
+  MaxLuns = 0;
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid,
+                                    NULL, &Count, &Handles);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  for (Index = 0; Index < Count; Index++) {
+    Block = NULL;
+    Status = gBS->HandleProtocol (Handles[Index], &gEfiBlockIoProtocolGuid,
+                                  (VOID **)&Block);
+    if (EFI_ERROR (Status) || Block == NULL || Block->Media == NULL ||
+        !Block->Media->MediaPresent || Block->Media->RemovableMedia ||
+        !Block->Media->LogicalPartition ||
+        EFI_ERROR (ReadPartitionRecord (Handles[Index], &Entry))) {
+      continue;
+    }
+    if (Ptable[0].MaxHandles >= MAX_NUM_PARTITIONS) {
+      FreePool (Handles);
+      ZeroMem (Ptable, sizeof (Ptable));
+      return EFI_OUT_OF_RESOURCES;
+    }
+    Ptable[0].HandleInfoList[Ptable[0].MaxHandles].Handle = Handles[Index];
+    Ptable[0].HandleInfoList[Ptable[0].MaxHandles].BlkIo = Block;
+    Ptable[0].MaxHandles++;
+  }
+  FreePool (Handles);
+  if (Ptable[0].MaxHandles == 0) {
+    return EFI_NOT_FOUND;
+  }
+  MaxLuns = 1;
+  GenericEnumeration = TRUE;
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_STATUS
+ValidateEnumeratedPartitions (VOID)
+{
+  UINT32 i;
+  UINT32 j;
+  EFI_PARTITION_ENTRY Entry;
+
+  for (i = 0; i < MaxLuns; i++) {
+    for (j = 0; j < Ptable[i].MaxHandles; j++) {
+      if (!EFI_ERROR (ReadPartitionRecord (
+                        Ptable[i].HandleInfoList[j].Handle, &Entry))) {
+        return EFI_SUCCESS;
+      }
+    }
+  }
+  return EnumerateGenericPartitions ();
+}
+
 EFI_STATUS
 EnumeratePartitions (VOID)
 {
@@ -536,6 +597,9 @@ EnumeratePartitions (VOID)
       gEfiUfsLU4Guid, gEfiUfsLU5Guid, gEfiUfsLU6Guid, gEfiUfsLU7Guid,
   };
 
+  MaxLuns = 0;
+  PartitionCount = 0;
+  GenericEnumeration = FALSE;
   gBS->SetMem ((VOID *)Ptable, (sizeof (struct StoragePartInfo) * MAX_LUNS), 0);
 
   /* By default look for emmc partitions if not found look for UFS */
@@ -560,7 +624,7 @@ EnumeratePartitions (VOID)
   if (Status == EFI_SUCCESS &&
       Ptable[0].MaxHandles > 0) {
     MaxLuns = 1;
-    return Status;
+    return ValidateEnumeratedPartitions ();
   }
 
   Ptable[0].MaxHandles = ARRAY_SIZE (Ptable[0].HandleInfoList);
@@ -574,7 +638,7 @@ EnumeratePartitions (VOID)
   if (Status == EFI_SUCCESS &&
       Ptable[0].MaxHandles > 0) {
     MaxLuns = 1;
-    return Status;
+    return ValidateEnumeratedPartitions ();
   }
 
   Ptable[0].MaxHandles = ARRAY_SIZE (Ptable[0].HandleInfoList);
@@ -588,7 +652,7 @@ EnumeratePartitions (VOID)
   if (Status == EFI_SUCCESS &&
       Ptable[0].MaxHandles > 0) {
     MaxLuns = 1;
-    return Status;
+    return ValidateEnumeratedPartitions ();
   }
   /* If the media is not emmc/nvme/spinor then look for UFS */
   else if (EFI_ERROR (Status) || Ptable[0].MaxHandles == 0) {
@@ -618,10 +682,10 @@ EnumeratePartitions (VOID)
     MaxLuns = i;
   } else {
     DEBUG ((EFI_D_ERROR, "Error populating block IO handles\n"));
-    return EFI_NOT_FOUND;
+    return EnumerateGenericPartitions ();
   }
 
-  return Status;
+  return ValidateEnumeratedPartitions ();
 }
 
 STATIC UINT32

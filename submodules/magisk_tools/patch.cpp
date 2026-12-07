@@ -239,76 +239,6 @@ private:
     bool ready_ = false;
 };
 
-static const char *fstab_content =
-"/dev/block/by-name/oplusreserve2          /mnt/vendor/oplusreserve             ext4   nosuid,nodev,noatime,barrier=1                           wait,check,nofail,first_stage_mount\n"
-"system                                                  /system                ext4    ro,barrier=1,discard                                 wait,slotselect,avb=vbmeta_system,logical,first_stage_mount\n"
-"system                                                  /system                erofs   ro                               wait,slotselect,avb=vbmeta_system,logical,first_stage_mount\n"
-"system_ext                                              /system_ext            ext4    ro,barrier=1,discard                                 wait,slotselect,logical,first_stage_mount\n"
-"system_ext                                              /system_ext            erofs   ro                               wait,slotselect,logical,first_stage_mount\n"
-"product                                                 /product               ext4    ro,barrier=1,discard                                 wait,slotselect,logical,first_stage_mount\n"
-"product                                                 /product               erofs   ro                               wait,slotselect,logical,first_stage_mount\n"
-"vendor                                                  /vendor                ext4    ro,barrier=1,discard                                 wait,slotselect,avb=vbmeta_vendor,logical,first_stage_mount\n"
-"vendor                                                  /vendor                erofs   ro                               wait,slotselect,avb=vbmeta_vendor,logical,first_stage_mount\n"
-"vendor_dlkm                                             /vendor_dlkm           ext4    ro,barrier=1,discard                                 wait,slotselect,logical,first_stage_mount\n"
-"vendor_dlkm                                             /vendor_dlkm           erofs   ro                               wait,slotselect,logical,first_stage_mount\n"
-"system_dlkm                                             /system_dlkm           ext4    ro,barrier=1,discard                                 wait,slotselect,avb=vbmeta,logical,first_stage_mount\n"
-"system_dlkm                                             /system_dlkm           erofs   ro                               wait,slotselect,avb=vbmeta,logical,first_stage_mount\n"
-"odm                                                     /odm                   ext4    ro,barrier=1,discard                                 wait,slotselect,logical,first_stage_mount\n"
-"odm                                                     /odm                   erofs   ro                               wait,slotselect,logical,first_stage_mount\n"
-"/dev/block/by-name/boot                                 /boot                  emmc    defaults                                             slotselect,first_stage_mount\n"
-"/dev/block/by-name/init_boot                            /init_boot             emmc    defaults                                             slotselect,first_stage_mount\n"
-"/dev/block/by-name/vendor_boot                          /vendor_boot           emmc    defaults                                             slotselect,first_stage_mount\n"
-"/dev/block/by-name/dtbo                                 /dtbo                  emmc    defaults                                             slotselect,first_stage_mount\n"
-"/dev/block/by-name/recovery                             /recovery              emmc    defaults                                             slotselect,first_stage_mount\n"
-"my_product                 /my_product                             ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_product                 /my_product                             erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_engineering             /my_engineering                         ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_engineering             /my_engineering                         erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_company                 /my_company                             ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_company                 /my_company                             erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_carrier                 /my_carrier                             ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_carrier                 /my_carrier                             erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_region                  /my_region                              ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_region                  /my_region                              erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_heytap                  /my_heytap                              ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_heytap                  /my_heytap                              erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_stock                   /my_stock                               ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_stock                   /my_stock                               erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_preload                 /my_preload                             ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_preload                 /my_preload                             erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_bigball                 /my_bigball                             ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_bigball                 /my_bigball                             erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_manifest                /my_manifest                            ext4    ro,barrier=1       wait,slotselect,logical,first_stage_mount,nofail\n"
-"my_manifest                /my_manifest                            erofs   ro                 wait,slotselect,logical,first_stage_mount,nofail\n"
-"overlay-overlay            /product/app                            overlay ro,seclabel,noatime,redirect_dir=nofollow,userxattr,lowerdir=/my_region/app:/my_preload/app:/my_product/app:/my_heytap/app:/my_stock/app:/my_engineering/app:/product/app                                    overlayfs_remove_missing_lowerdir\n"
-"overlay-overlay            /product/priv-app                       overlay ro,seclabel,noatime,redirect_dir=nofollow,userxattr,lowerdir=/my_region/priv-app:/my_preload/priv-app:/my_product/priv-app:/my_heytap/priv-app:/my_stock/priv-app:/my_engineering/priv-app:/product/priv-app overlayfs_remove_missing_lowerdir\n"
-"overlay-overlay            /product/lib64                          overlay ro,seclabel,noatime,redirect_dir=nofollow,userxattr,lowerdir=/my_region/lib64:/my_preload/lib64:/my_product/lib64:/my_heytap/lib64:/my_stock/lib64:/my_engineering/lib64:/product/lib64                      overlayfs_remove_missing_lowerdir\n"
-"overlay-overlay            /product/lib                            overlay ro,seclabel,noatime,redirect_dir=nofollow,userxattr,lowerdir=/my_region/lib:/my_preload/lib:/my_product/lib:/my_heytap/lib:/my_stock/lib:/my_engineering/lib:/product/lib                                    overlayfs_remove_missing_lowerdir\n"
-"overlay-overlay            /product/etc/permissions                overlay ro,seclabel,redirect_dir=nofollow,userxattr,lowerdir=/my_product/product_overlay/etc/permissions:/product/etc/permissions                                                                                    overlayfs_remove_missing_lowerdir\n"
-"overlay-overlay            /product/framework                      overlay ro,seclabel,redirect_dir=nofollow,userxattr,lowerdir=/my_product/product_overlay/framework:/product/framework                                                                                                overlayfs_remove_missing_lowerdir\n"
-"overlay-overlay            /product/media/audio/ui                 overlay ro,seclabel,redirect_dir=nofollow,userxattr,lowerdir=/my_product/product_overlay/media/audio/ui:/product/media/audio/ui                                                                                      overlayfs_remove_missing_lowerdir\n"
-"overlay-overlay            /system_ext/media/audio/ringtones       overlay ro,seclabel,redirect_dir=nofollow,userxattr,lowerdir=/my_product/product_overlay/media/audio/ringtones:/system_ext/media/audio/ringtones                                                                     overlayfs_remove_missing_lowerdir\n"
-"overlay-overlay            /system_ext/media/audio/notifications   overlay ro,seclabel,redirect_dir=nofollow,userxattr,lowerdir=/my_product/product_overlay/media/audio/notifications:/system_ext/media/audio/notifications                                                             overlayfs_remove_missing_lowerdir\n"
-"/dev/block/by-name/metadata                             /metadata              f2fs    noatime,nosuid,nodev,discard                         wait,check,formattable,first_stage_mount\n"
-"/dev/block/bootdevice/by-name/persist                   /mnt/vendor/persist    ext4    noatime,nosuid,nodev,barrier=1                       wait\n"
-"/dev/block/bootdevice/by-name/userdata                  /data                  f2fs    noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt   latemount,wait,check,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0,keydirectory=/metadata/vold/metadata_encryption,metadata_encryption=aes-256-xts:wrappedkey_v0,quota,reservedsize=128M,sysfs_path=/sys/devices/platform/soc/1d84000.ufshc,checkpoint=fs\n"
-"/dev/block/by-name/misc                                 /misc                  emmc    defaults                                             defaults\n"
-"/devices/platform/soc/8804000.sdhci/mmc_host*           /storage/sdcard1       vfat    nosuid,nodev                                         wait,voldmanaged=sdcard1:auto,encryptable=footer\n"
-"/devices/platform/soc/*.ssusb/*.dwc3/xhci-hcd.*.auto*   /storage/usbotg        vfat    nosuid,nodev,readwrite                              wait,voldmanaged=usbotg:auto\n"
-"/dev/block/bootdevice/by-name/modem                     /vendor/firmware_mnt   vfat    ro,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0 wait,slotselect\n"
-"/dev/block/bootdevice/by-name/dsp                       /vendor/dsp            ext4    ro,nosuid,nodev,barrier=1                            wait,slotselect\n"
-"/dev/block/bootdevice/by-name/vm-bootsys                /vendor/vm-system     ext4    ro,nosuid,nodev,barrier=1                            wait,slotselect\n"
-"/dev/block/bootdevice/by-name/vm-persist                /mnt/vendor/vm-persist     ext4    noatime,nosuid,nodev,barrier=1                  wait\n"
-"/dev/block/bootdevice/by-name/bluetooth                 /vendor/bt_firmware    vfat    ro,shortname=lower,uid=1002,gid=3002,dmask=227,fmask=337,context=u:object_r:bt_firmware_file:s0 wait,slotselect\n"
-"/dev/block/bootdevice/by-name/qmcs                      /mnt/vendor/qmcs       vfat    noatime,nosuid,nodev,context=u:object_r:vendor_qmcs_file:s0   wait,check,formattable\n"
-"/dev/block/bootdevice/by-name/spunvm                    /mnt/vendor/spunvm     vfat    noatime,nosuid,nodev,context=u:object_r:vendor_spunvm_file:s0   wait,check,formattable\n"
-"/dev/block/bootdevice/by-name/soccp                     /vendor_soccp_firmware vfat    ro,shortname=lower,uid=0,gid=1000,dmask=227,fmask=337,context=u:object_r:vendor_soccp_file:s0 wait,slotselect\n";
-
-static bool file_exists(const char *filename) {
-    struct stat st;
-    return stat(filename, &st) == 0;
-}
-
 static bool write_file(const char *path, const void *data, size_t size) {
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return false;
@@ -388,8 +318,11 @@ int patch_vendor_boot(int argc, char *argv[]) {
         fprintf(stdout, "[!] 未指定有效槽位 (a/b)\n");
         return 1;
     }
-    bool super_mode = argc > 1 && strcmp(argv[1], "super") == 0;
-    fprintf(stdout, "[+] 开始修补 %s%s\n", super_mode ? "super" : "vendor_boot", slot);
+    if (argc != 1) {
+        fprintf(stdout, "[!] 参数数量无效，仅接受一个槽位参数\n");
+        return 1;
+    }
+    fprintf(stdout, "[+] 开始修补 vendor_boot%s\n", slot);
 
     char block_path[128];
     ssprintf(block_path, sizeof(block_path), "/dev/block/by-name/vendor_boot%s", slot);
@@ -434,14 +367,6 @@ int patch_vendor_boot(int argc, char *argv[]) {
         return 1;
     }
 
-    if (super_mode) {
-        if (!write_file("fstab.qcom", fstab_content, strlen(fstab_content)) ||
-            !cpio_command(target_cpio, "add 0644 first_stage_ramdisk/fstab.qcom fstab.qcom")) {
-            fprintf(stdout, "[!] 写入 fstab.qcom 失败\n");
-            return 1;
-        }
-    }
-
     if (file_exists("header") &&
         !update_header_cmdline("header", "module_blacklist=oplus_secure_guard_new")) {
         fprintf(stdout, "[!] 修改 vendor_boot cmdline 失败\n");
@@ -458,6 +383,6 @@ int patch_vendor_boot(int argc, char *argv[]) {
         return 1;
     }
 
-    fprintf(stdout, "[+] 修补完成: %s%s\n", super_mode ? "super" : "vendor_boot", slot);
+    fprintf(stdout, "[+] 修补完成: vendor_boot%s\n", slot);
     return 0;
 }

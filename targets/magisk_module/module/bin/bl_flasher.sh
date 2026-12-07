@@ -74,11 +74,8 @@ if [ "$LANG" = "zh" ]; then
   TEXT_PATCH_START="分区修补任务运行中"
   TEXT_PATCH_VENDORBOOT_START="修补 vendor_boot"
   TEXT_PATCH_VENDORBOOT_DONE="vendor_boot 修补完成"
-  TEXT_PATCH_SUPER_START="修补 super 分区"
-  TEXT_PATCH_SUPER_DONE="super 修补完成"
   TEXT_PATCH_DEBUG_SAVE="调试模式：跳过实际刷写"
   TEXT_PATCH_NO_SELECTED="未勾选任何需要修补的分区"
-  TEXT_PATCH_BOTH_ERR="不能同时修补 vendor_boot 和 super"
   TEXT_PATCH_ERR="分区修补出错"
   TEXT_PATCH_DONE="分区修补任务已完成"
   TEXT_BIN_NOT_FOUND="修补文件未找到"
@@ -126,11 +123,8 @@ else
   TEXT_PATCH_START="Partition patch task running"
   TEXT_PATCH_VENDORBOOT_START="Patch vendor_boot"
   TEXT_PATCH_VENDORBOOT_DONE="vendor_boot patched"
-  TEXT_PATCH_SUPER_START="Patch super partition"
-  TEXT_PATCH_SUPER_DONE="super patched"
   TEXT_PATCH_DEBUG_SAVE="Debug mode: skip actual flash"
   TEXT_PATCH_NO_SELECTED="No partition selected for patching"
-  TEXT_PATCH_BOTH_ERR="Cannot patch vendor_boot and super at the same time"
   TEXT_PATCH_ERR="Partition patch error"
   TEXT_PATCH_DONE="Partition patch task completed"
   TEXT_BIN_NOT_FOUND="Binary not found"
@@ -429,23 +423,30 @@ print_status() {
   emit "$out"
 }
 
+validate_patch_args() (
+  remaining=$1
+  while [ -n "$remaining" ]; do
+    case "$remaining" in
+    *,*) item=${remaining%%,*}; remaining=${remaining#*,} ;;
+    *) item=$remaining; remaining="" ;;
+    esac
+    case "$item" in
+    '' | vendor_boot=0 | vendor_boot=1 | debug=0 | debug=1) ;;
+    *) write_log 'Unsupported patch option'; return 1 ;;
+    esac
+  done
+)
+
 exec_patch_by_args() {
   arg_str="$1"
   slot_override="$2"
 
-  arg_super=0
+  validate_patch_args "$arg_str" || return 1
   arg_vendor_boot=0
   arg_debug=0
-  case ",$arg_str," in *,super=1,*) arg_super=1 ;; esac
   case ",$arg_str," in *,vendor_boot=1,*) arg_vendor_boot=1 ;; esac
   case ",$arg_str," in *,debug=1,*) arg_debug=1 ;; esac
-
-  if [ "$arg_super" = "1" ] && [ "$arg_vendor_boot" = "1" ]; then
-    write_log "$TEXT_PATCH_BOTH_ERR"
-    return 1
-  fi
-
-  if [ "$arg_super" != "1" ] && [ "$arg_vendor_boot" != "1" ]; then
+  if [ "$arg_vendor_boot" != 1 ]; then
     write_log "$TEXT_PATCH_NO_SELECTED"
     return 2
   fi
@@ -456,6 +457,7 @@ exec_patch_by_args() {
     target_slot_suffix=$(detect_current_slot)
     [ -z "$target_slot_suffix" ] && { write_log "$TEXT_NO_SLOT"; return 1; }
   fi
+  case "$target_slot_suffix" in _a | _b) ;; *) write_log "$TEXT_NO_SLOT"; return 1 ;; esac
   slot_letter=$(slot_suffix_to_letter "$target_slot_suffix")
 
   if [ "$arg_debug" != "1" ]; then
@@ -466,15 +468,9 @@ exec_patch_by_args() {
   _old_pwd="$PWD"
   cd "$BINDIR" || { write_log "$TEXT_BIN_NOT_FOUND: $BINDIR"; return 1; }
 
-  if [ "$arg_vendor_boot" = "1" ]; then
-    _patch_start=$TEXT_PATCH_VENDORBOOT_START
-    _patch_done=$TEXT_PATCH_VENDORBOOT_DONE
-    set -- patch_vendor "$slot_letter"
-  else
-    _patch_start=$TEXT_PATCH_SUPER_START
-    _patch_done=$TEXT_PATCH_SUPER_DONE
-    set -- patch_vendor "$slot_letter" super
-  fi
+  _patch_start=$TEXT_PATCH_VENDORBOOT_START
+  _patch_done=$TEXT_PATCH_VENDORBOOT_DONE
+  set -- patch_vendor "$slot_letter"
   write_log "$_patch_start ($TEXT_PATCH_SLOT: $target_slot_suffix)"
   if [ "$arg_debug" = "1" ]; then
     write_log "$TEXT_PATCH_DEBUG_SAVE"
@@ -509,6 +505,8 @@ run_flash() {
       patch_args=""
       ;;
   esac
+
+  validate_patch_args "$patch_args" || return 1
 
   if [ "$base_mode" = "debug" ]; then
     debug=yes

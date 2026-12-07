@@ -61,17 +61,11 @@ sed -i "s|^description=.*|description=$module_description|" "$MODPATH/module.pro
 
 if [ "$LANG" = "zh" ]; then
   T_OPT_MENU="====================================="
-  T_OPT_ASK="是否启用额外修补功能(vendor_boot/super)?"
+  T_OPT_ASK="是否修补 vendor_boot 分区？"
   T_OPT_UP_YES="音量上 = 启用修补"
   T_OPT_DOWN_SKIP="音量下 = 跳过修补"
-  T_OPT_CHOICE1="请选择修补类型"
-  T_OPT_VB="音量上：仅修补 vendor_boot"
-  T_OPT_SUPER="音量下：移除super分区验证"
   T_OPT_RUN_VB="- 开始执行vendor_boot修补..."
-  T_OPT_RUN_SUPER="- 开始执行移除super验证..."
   T_OPT_FINISH_VB="vendor_boot修补执行完成"
-  T_OPT_FINISH_SUPER="super验证移除执行完成！"
-  T_OPT_SUPER_NOTE="【重要提示】移除super验证已内置vendor_boot修补；操作后请勿修改 system、system_dlkm、vendor 分区！"
   T_OPT_SKIP="已跳过额外修补步骤"
   T_BIN_FAIL="执行失败！"
   T_STOCK_ABL_ASK="请确认当前槽位的 ABL 是否为官方原厂 ABL"
@@ -119,17 +113,11 @@ if [ "$LANG" = "zh" ]; then
   T_DONE_NO="安装完成，请重启系统即可"
 else
   T_OPT_MENU="====================================="
-  T_OPT_ASK="Enable extra patch functions?"
+  T_OPT_ASK="Patch the vendor_boot partition?"
   T_OPT_UP_YES="Vol+ = Enable patches"
   T_OPT_DOWN_SKIP="Vol‑ = Skip patches"
-  T_OPT_CHOICE1="Select patch mode"
-  T_OPT_VB="Vol+ : Patch vendor_boot only"
-  T_OPT_SUPER="Vol‑ : Remove super partition verification"
   T_OPT_RUN_VB="- Running vendor_boot patch binary..."
-  T_OPT_RUN_SUPER="- Running super verification remove binary..."
   T_OPT_FINISH_VB="vendor_boot patch finished"
-  T_OPT_FINISH_SUPER="Super verification removal finished!"
-  T_OPT_SUPER_NOTE="【WARNING】Super patch includes vendor_boot patch. DO NOT modify system,system_dlkm,vendor partitions afterward!"
   T_OPT_SKIP="Extra patch skipped"
   T_BIN_FAIL="Binary execution failed!"
   T_STOCK_ABL_ASK="Is the ABL in the current slot an official stock image?"
@@ -206,23 +194,11 @@ ui_print "$T_OPT_DOWN_SKIP"
 EXTRA_PATCH_MODE=""
 while true; do
   keyevent=$(read_volume_key)
-  if [ "$keyevent" = "up" ]; then
-    ui_print "$T_OPT_CHOICE1"
-    ui_print "$T_OPT_VB"
-    ui_print "$T_OPT_SUPER"
-    while true; do
-      keyevent2=$(read_volume_key)
-      if [ "$keyevent2" = "up" ]; then
-        EXTRA_PATCH_MODE="vendor_boot"
-        break
-      elif [ "$keyevent2" = "down" ]; then
-        EXTRA_PATCH_MODE="super"
-        break
-      fi
-    done
+  if [ "$keyevent" = up ]; then
+    EXTRA_PATCH_MODE=vendor_boot
     break
-  elif [ "$keyevent" = "down" ]; then
-    EXTRA_PATCH_MODE="skip"
+  elif [ "$keyevent" = down ]; then
+    EXTRA_PATCH_MODE=skip
     ui_print "$T_OPT_SKIP"
     break
   fi
@@ -249,21 +225,7 @@ if [ "$EXTRA_PATCH_MODE" = "vendor_boot" ]; then
     abort "vendor_boot patch failed"
   fi
   ui_print "$T_OPT_FINISH_VB"
-elif [ "$EXTRA_PATCH_MODE" = "super" ]; then
-  ui_print "$T_OPT_RUN_SUPER"
-  ui_print "- 当前槽位: $slot_letter"
-  if [ ! -x "$MODPATH/bin/patch_tools" ]; then
-    ui_print "$T_BIN_FAIL: patch_tools binary not found!"
-    abort "patch_tools missing"
-  fi
-  "$MODPATH/bin/patch_tools" patch_vendor "$slot_letter" super
-  ret=$?
-  if [ "$ret" -ne 0 ]; then
-    ui_print "$T_BIN_FAIL (super ret:$ret)"
-    abort "super patch failed"
-  fi
-  ui_print "$T_OPT_FINISH_SUPER"
-  ui_print "$T_OPT_SUPER_NOTE"
+
 fi
 
 ui_print ""
