@@ -16,7 +16,6 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
 #include <Library/SfbConfigStore.h>
-#include <Library/SfbSecurity.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Guid/FileInfo.h>
@@ -628,19 +627,7 @@ SfbAllowAuth (IN CONST EFI_SECURITY2_ARCH_PROTOCOL *This,
               IN UINTN                             FileSize,
               IN BOOLEAN                           BootPolicy)
 {
-  EFI_STATUS  Status;
-
-  if (FileBuffer == NULL || FileSize == 0) {
-
-    return EFI_SUCCESS;
-  }
-
-  Status = SfbSecurityVerifyImage (FileBuffer, FileSize);
-  if (Status == EFI_UNSUPPORTED) {
-
-    return EFI_ACCESS_DENIED;
-  }
-  return Status;
+  return EFI_SUCCESS;
 }
 
 STATIC

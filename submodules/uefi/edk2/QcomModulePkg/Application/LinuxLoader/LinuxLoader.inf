@@ -95,7 +95,6 @@
 	ArmPlatformPkg/ArmPlatformPkg.dec
 	MdeModulePkg/MdeModulePkg.dec
 	QcomModulePkg/QcomModulePkg.dec
-	CryptoPkg/CryptoPkg.dec
 	Ext4Pkg/Ext4Pkg.dec
 
 [LibraryClasses]
@@ -125,7 +124,6 @@
 
 	SfbConfigStoreLib
 
-	SfbSecurityLib
 
 
 	SfbMemFixupLib

@@ -81,7 +81,6 @@
 #include <Library/SfbConfigStore.h>
 #include <AndroidToolsUi.h>
 #include <Library/SfbMemFixup.h>
-#include <Library/SfbSecurity.h>
 
 #define MAX_APP_STR_LEN 64
 #define MAX_NUM_FS 10
@@ -280,7 +279,6 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
 
 
-    SfbSecurityLoadCerts ();
 
 
 
