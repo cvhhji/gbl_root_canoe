@@ -55,13 +55,14 @@ jobs:
 
     - name: Build Toolkits
       run: |
-        make target_toolkit_linux
-        make target_toolkit_windows
-        make target_toolkit_android
+        make -C submodules/uefi build tools
+        make target_toolkit_linux USE_PREBUILT_EFI=1
+        make target_toolkit_windows USE_PREBUILT_EFI=1
+        make target_toolkit_android USE_PREBUILT_EFI=1
 
     - name: Build Magisk Module
       run: |
-        make target_magisk_module
+        make target_magisk_module USE_PREBUILT_EFI=1
         . ./VERSION
         grep -qx "version=$VERSION" targets/magisk_module/build/module/module.prop
         grep -qx "versionCode=$VERSION_CODE" targets/magisk_module/build/module/module.prop
@@ -103,6 +104,10 @@ jobs:
         assert not any(path.name.upper() in {"NOTICE", "LICENSE"} for path in Path("artifacts").rglob("*"))
         ablrepo = Path("artifacts/magisk_module/ablrepo")
         assert all(path.name in {"abl.img", "abl.sha256"} for path in ablrepo.rglob("*") if path.is_file())
+        for name in ("BDS.efi", "efisp/tools/ArbTools.efi", "efisp/tools/BLTools.efi", "efisp/tools/RebootTools.efi"):
+            reference = (Path("artifacts/magisk_module") / name).read_bytes()
+            for target in ("toolkit_linux", "toolkit_windows", "toolkit_android"):
+                assert (Path("artifacts") / target / name).read_bytes() == reference
         for target in ("magisk_module", "toolkit_android"):
             binary = (Path("artifacts") / target / "bin/extractfv").read_bytes()
             header = struct.unpack_from("<16sHHIQQQIHHHHHH", binary)

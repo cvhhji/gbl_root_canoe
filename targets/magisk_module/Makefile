@@ -1,3 +1,6 @@
+BOOTMENU_DIR ?= ../../submodules/uefi/build
+USE_PREBUILT_EFI ?= 0
+
 clean:
 	rm -rf build || true
 copy_resources:
@@ -17,11 +20,11 @@ copy_resources:
 		cp "$$image" "$$product_dir/abl.sha256" "$$destination/"; \
 	done
 submodule_uefi: copy_resources
-	cd ../../submodules/uefi && make build && make tools
-	cp ../../submodules/uefi/build/BDS.efi ./build/module/BDS.efi
-	cp ../../submodules/uefi/build/ArbTools.efi ./build/module/efisp/tools/ArbTools.efi
-	cp ../../submodules/uefi/build/BLTools.efi ./build/module/efisp/tools/BLTools.efi
-	cp ../../submodules/uefi/build/RebootTools.efi ./build/module/efisp/tools/RebootTools.efi
+	if [ "$(USE_PREBUILT_EFI)" != 1 ]; then $(MAKE) -C ../../submodules/uefi build tools; fi
+	cp "$(BOOTMENU_DIR)/BDS.efi" ./build/module/BDS.efi
+	cp "$(BOOTMENU_DIR)/ArbTools.efi" ./build/module/efisp/tools/ArbTools.efi
+	cp "$(BOOTMENU_DIR)/BLTools.efi" ./build/module/efisp/tools/BLTools.efi
+	cp "$(BOOTMENU_DIR)/RebootTools.efi" ./build/module/efisp/tools/RebootTools.efi
 submodule_patcher: copy_resources
 	cd ../../submodules/patcher && make build_android
 	cp ../../submodules/patcher/build/patch_abl_android ./build/module/bin/patch_abl

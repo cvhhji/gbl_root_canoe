@@ -188,6 +188,12 @@ set_perm_recursive "$MODPATH/webroot" 0 0 0755 0644
 set_perm "$MODPATH/module.prop" 0 0 0644
 set_perm "$MODPATH/customize.sh" 0 0 0755
 
+BY_NAME_DIR=/dev/block/by-name
+RUNTIME_DIR=$MODPATH/tmp
+PERSIST_MNT=/mnt/vendor/persist
+EFISP_DIR=$PERSIST_MNT/efisp
+mkdir -p "$RUNTIME_DIR" || abort "Cannot create module runtime directory"
+
 previous_module="/data/adb/modules/$KSU_MODULE"
 if [ "$previous_module" != "$MODPATH" ] && [ -d "$previous_module/backup" ]; then
   [ ! -L "$previous_module/backup" ] && [ -z "$(find "$previous_module/backup" -type l)" ] || abort "Invalid backup directory"
@@ -280,12 +286,7 @@ while true; do
   fi
 done
 
-BY_NAME_DIR=/dev/block/by-name
-RUNTIME_DIR=$MODPATH/tmp
-PERSIST_MNT=/mnt/vendor/persist
-EFISP_DIR=$PERSIST_MNT/efisp
 ABLREPO_URL="https://raw.githubusercontent.com/cvhhji/gbl_root_canoe/main/ablrepo"
-mkdir -p "$RUNTIME_DIR"
 . "$MODPATH/bin/abl_repo.sh" || abort "Missing ABL repository helper"
 
 fetch_abl_from_repo() {
