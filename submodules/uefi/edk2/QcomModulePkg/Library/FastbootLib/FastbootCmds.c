@@ -78,7 +78,6 @@ found at
 #include <Library/PartitionTableUpdate.h>
 #include <Library/PcdLib.h>
 #include <Library/PrintLib.h>
-#include <Library/SfbSecurity.h>
 #include <Library/ThreadStack.h>
 #include <Library/UefiApplicationEntryPoint.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -1304,42 +1303,6 @@ CmdFetch (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 
 
 
-  if (AsciiStrCmp (FetchArg, "sb_challenge") == 0) {
-    CONST UINT8 *Nonce;
-
-    if ((SizeGiven && (ByteOffset != 0 ||
-                       RequestSize < SFB_SECURITY_CHALLENGE_SIZE))) {
-      FastbootFail ("Invalid challenge range");
-      return;
-    }
-    Nonce = SfbSecurityChallenge ();
-    TxBuffer = GetFastbootDeviceData ()->gTxBuffer;
-    AsciiSPrint (TxBuffer, MAX_RSP_SIZE, "DATA%08x",
-                 SFB_SECURITY_CHALLENGE_SIZE);
-    Status = GetFastbootDeviceData ()->UsbDeviceProtocol->Send (
-        ENDPOINT_OUT, AsciiStrLen (TxBuffer), TxBuffer);
-    if (Status != EFI_SUCCESS) {
-      FastbootFail ("Failed to send challenge header");
-      return;
-    }
-    WaitForTransferComplete ();
-    Status = GetFastbootDeviceData ()->UsbDeviceProtocol->Send (
-        ENDPOINT_OUT, SFB_SECURITY_CHALLENGE_SIZE, (UINT8 *)Nonce);
-    if (Status != EFI_SUCCESS) {
-      FastbootFail ("Failed to send challenge");
-      return;
-    }
-    WaitForTransferComplete ();
-    FastbootOkay ("");
-    return;
-  }
-
-
-  if (SfbSecurityLocked ()) {
-    FastbootFail ("Device locked; only fetch:sb_challenge is available");
-    return;
-  }
-
   AsciiStrToUnicodeStr (FetchArg, PartitionName);
   Status = PartitionGetInfo (PartitionName, &BlockIo, &Handle);
   if (Status != EFI_SUCCESS) {
@@ -1569,30 +1532,6 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 
 
 
-  if (StrnCmp (PartitionName, L"sb_challenge.sig",
-               StrLen (L"sb_challenge.sig")) == 0) {
-    if (!SfbSecurityAuthEnabled ()) {
-      FastbootFail ("No authorization configured");
-      return;
-    }
-    if (EFI_ERROR (SfbSecurityVerifyChallenge (mFlashDataBuffer,
-                                               (UINTN)mFlashNumDataBytes))) {
-      FastbootFail ("Challenge rejected");
-      return;
-    }
-    FastbootOkay ("Unlocked");
-    return;
-  }
-
-
-  if (SfbSecurityLocked ()) {
-    FastbootFail ("Device locked; authorize via sb_challenge first");
-    return;
-  }
-
-
-
-
   Token = StrStr (PartitionName, L":");
 
   if (Token) {
@@ -1785,10 +1724,6 @@ CmdErase (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 
   WaitForFlashFinished ();
 
-  if (SfbSecurityLocked ()) {
-    FastbootFail ("Device locked; authorize via sb_challenge first");
-    return;
-  }
 
   if (AsciiStrLen (arg) >= MAX_GPT_NAME_SIZE) {
     FastbootFail ("Invalid partition name");
@@ -2462,10 +2397,6 @@ CmdBoot (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
     VOID            *EfiData = NULL;
   UINT32           EfiSize = 0;
 
-  if (SfbSecurityLocked ()) {
-    FastbootFail ("Device locked; authorize via sb_challenge first");
-    return;
-  }
 
 
 
@@ -2751,15 +2682,6 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
                   sizeof (MaxBufferSizeStr), "%ld", MaxDataBufferSize);
   FastbootPublishVar ("max-download-size", MaxBufferSizeStr);
   FastbootPublishVar ("max-fetch-size", MaxBufferSizeStr);
-  {
-    STATIC CHAR8 SbChallengeSizeStr[16];
-
-    AsciiSPrint (SbChallengeSizeStr, sizeof (SbChallengeSizeStr), "%08x",
-                 SFB_SECURITY_CHALLENGE_SIZE);
-    FastbootPublishVar ("partition-size:sb_challenge", SbChallengeSizeStr);
-    FastbootPublishVar ("partition-type:sb_challenge", "raw");
-  }
-
   AsciiSPrint (FullProduct, sizeof (FullProduct), "%a", PRODUCT_NAME);
   FastbootPublishVar ("product", FullProduct);
 

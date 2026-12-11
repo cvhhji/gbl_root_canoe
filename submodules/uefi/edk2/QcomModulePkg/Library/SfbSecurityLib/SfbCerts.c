@@ -1,7 +1,4 @@
 /*
- * Certificate loading for the SFB security policy: X.509 DER files under
- * AUTH_CERTS and BOOT_CERTS in the config container.
- *
  * Copyright (c) 2026, contributors to the canoe ABL tree.
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -21,7 +18,6 @@
 
 #include "SfbSecurityInternal.h"
 
-STATIC SFB_CERT_POOL  mAuthCerts;
 STATIC SFB_CERT_POOL  mBootCerts;
 
 
@@ -165,13 +161,9 @@ SfbCertsReset (
 {
   UINTN  Index;
 
-  for (Index = 0; Index < mAuthCerts.Count; Index++) {
-    FreePool (mAuthCerts.Der[Index]);
-  }
   for (Index = 0; Index < mBootCerts.Count; Index++) {
     FreePool (mBootCerts.Der[Index]);
   }
-  ZeroMem (&mAuthCerts, sizeof (mAuthCerts));
   ZeroMem (&mBootCerts, sizeof (mBootCerts));
 }
 
@@ -196,23 +188,14 @@ SfbSecurityLoadCerts (
     return;
   }
 
-  LoadCertDir (&mAuthCerts, SFB_SECURITY_AUTH_DIR, Root);
   LoadCertDir (&mBootCerts, SFB_SECURITY_BOOT_DIR, Root);
   Root->Close (Root);
 
-  DEBUG ((EFI_D_INFO, "SFB-SEC: %u auth certs, %u boot certs\n",
-          (UINT32)mAuthCerts.Count, (UINT32)mBootCerts.Count));
+  DEBUG ((EFI_D_INFO, "SFB-SEC: %u boot certs\n",
+          (UINT32)mBootCerts.Count));
 }
 
 
-
-CONST SFB_CERT_POOL *
-SfbCertsAuthPool (
-  VOID
-  )
-{
-  return &mAuthCerts;
-}
 
 CONST SFB_CERT_POOL *
 SfbCertsBootPool (
@@ -220,20 +203,4 @@ SfbCertsBootPool (
   )
 {
   return &mBootCerts;
-}
-
-BOOLEAN
-SfbSecurityAuthEnabled (
-  VOID
-  )
-{
-  return (BOOLEAN)(mAuthCerts.Count > 0);
-}
-
-BOOLEAN
-SfbSecurityVerifyEnabled (
-  VOID
-  )
-{
-  return (BOOLEAN)(mBootCerts.Count > 0);
 }

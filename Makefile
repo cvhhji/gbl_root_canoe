@@ -33,6 +33,3 @@ dev_target_extract_and_patch:
 
 target_android_app_payload:
 	$(MAKE) -C tools/app_payload export
-
-tools_fastboot_auth:
-	$(MAKE) -C tools/fastboot_auth

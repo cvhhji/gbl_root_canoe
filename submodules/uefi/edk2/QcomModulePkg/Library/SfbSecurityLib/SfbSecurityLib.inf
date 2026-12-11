@@ -1,10 +1,5 @@
-## @file
-#  Security state for the super-fastboot BDS: certificate loading, fastboot
-#  challenge-response authorization and PE image signature verification.
-#
-#  Copyright (c) 2026, contributors to the canoe ABL tree.
-#  SPDX-License-Identifier: BSD-3-Clause
-##
+# Copyright (c) 2026, contributors to the canoe ABL tree.
+# SPDX-License-Identifier: BSD-3-Clause
 
 [Defines]
   INF_VERSION                    = 0x00010005
@@ -16,9 +11,7 @@
 
 [Sources]
   SfbCerts.c
-  SfbSecurity.c
   SfbPeVerify.c
-  SfbSecureBootProtocol.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -34,7 +27,3 @@
   SfbConfigStoreLib
   MbedTlsLib
   UefiLib
-
-[Protocols]
-  gEfiRngProtocolGuid
-  gSfbSecureBootProtocolGuid

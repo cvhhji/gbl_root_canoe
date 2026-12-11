@@ -35,7 +35,6 @@
 #include <Library/PartitionTableUpdate.h>
 #include <Library/PrintLib.h>
 #include <Library/SfbConfigStore.h>
-#include <Library/SfbSecurity.h>
 #include <Library/UefiBootServicesTableLib.h>
 extern EFI_GUID gEfiPartitionRecordGuid;
 #include <Library/UefiLib.h>
@@ -1135,20 +1134,18 @@ SfbRunAdvancedMenu (VOID)
     L"Boot Entries Management >",
     L"Language / 语言"
   };
-  CONST CHAR16 *LockHint =
-    L"Device locked: only fastboot authorization is available here.";
   INTN Chosen;
   UINTN RowCount;
 
 
 
-  RowCount = SfbSecurityLocked () ? 1 : ARRAY_SIZE (Rows);
+  RowCount = ARRAY_SIZE (Rows);
 
   SfbShowEnteringScreen (L"Advanced");
 
   while (TRUE) {
     Chosen = SfbAdvChoose (L"Advanced",
-                           RowCount == 1 ? LockHint : NULL,
+                           NULL,
                            Rows, RowCount, 0);
     switch (Chosen) {
     case 0:

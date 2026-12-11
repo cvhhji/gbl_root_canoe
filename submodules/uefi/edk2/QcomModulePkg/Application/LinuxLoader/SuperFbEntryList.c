@@ -246,6 +246,26 @@ SfbEntryParseLine (
   }
   Spec->Args[Count] = L'\0';
 
+  if (SfbEntryPathEqual (Spec->Path, L"\\efisp\\secure_fastboot.efi")) {
+    UINTN Read = 0;
+    UINTN Write = 1;
+    if (Spec->Args[0] != L'\\' && Spec->Args[0] != L'/') return FALSE;
+    Spec->Path[0] = L'\\';
+    while (Spec->Args[Read] == L'\\' || Spec->Args[Read] == L'/') Read++;
+    while (Spec->Args[Read] != L'\0' && Spec->Args[Read] != L' ') {
+      CHAR16 Ch = Spec->Args[Read++];
+      if (Ch == L'/') Ch = L'\\';
+      if (Ch == L'\\' && Spec->Path[Write - 1] == L'\\') continue;
+      if (Write + 1 >= SFB_PATH_CHARS) return FALSE;
+      Spec->Path[Write++] = Ch;
+    }
+    Spec->Path[Write] = L'\0';
+    if (Write <= 1 || SfbEntryPathEqual (Spec->Path, L"\\efisp\\secure_fastboot.efi")) return FALSE;
+    while (Spec->Args[Read] == L' ') Read++;
+    Write = 0;
+    do { Spec->Args[Write++] = Spec->Args[Read]; } while (Spec->Args[Read++] != L'\0');
+  }
+
   return TRUE;
 }
 

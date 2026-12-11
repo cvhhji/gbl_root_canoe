@@ -17,7 +17,7 @@ typedef struct {
   UINTN  Count;
 } SFB_CERT_POOL;
 
-CONST SFB_CERT_POOL *SfbCertsAuthPool (VOID);
+
 
 CONST SFB_CERT_POOL *SfbCertsBootPool (VOID);
 
@@ -25,6 +25,6 @@ CONST SFB_CERT_POOL *SfbCertsBootPool (VOID);
 VOID SfbCertsReset (VOID);
 
 
-VOID SfbSecurityTestSetChallenge (IN CONST UINT8 *Nonce);
+
 
 #endif

@@ -119,7 +119,6 @@
   DebugLib
   CompilerIntrinsicsLib
 
-  SfbSecurityLib
 
 [Protocols]
   gEfiSimpleTextInProtocolGuid

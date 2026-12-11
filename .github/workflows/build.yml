@@ -69,18 +69,12 @@ jobs:
 
     - name: Build application components
       run: |
-        make -C submodules/uefi securefastboot
         make -C submodules/hawi_image build_android
-        make tools_fastboot_auth
-        python3 tools/app_payload/export_payload.py --platform canoe --source . --module targets/magisk_module/build/module_android.zip --wrapper submodules/uefi/build/SecureFastboot.efi --output app-components/canoe-payload.zip
+        python3 tools/app_payload/export_payload.py --platform canoe --source . --module targets/magisk_module/build/module_android.zip --output app-components/canoe-payload.zip
     - uses: actions/upload-artifact@v4
       with:
         name: app-components-canoe
         path: app-components/canoe-payload.zip
-    - uses: actions/upload-artifact@v4
-      with:
-        name: fastboot_auth
-        path: tools/fastboot_auth/fastboot_auth
 
     - name: Unpack artifacts
       run: |
