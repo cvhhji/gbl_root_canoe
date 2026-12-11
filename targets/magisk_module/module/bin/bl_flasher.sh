@@ -39,6 +39,7 @@ if [ "$LANG" = "zh" ]; then
   TEXT_IDLE="等待操作"
   TEXT_NO_SLOT="无法识别当前槽位"
   TEXT_NO_TARGET_SLOT="无法计算目标槽位"
+  TEXT_OTA_DUPLICATE="Canoe：本次 OTA 已处理或两槽 ABL 已相同，已阻止重复操作"
   TEXT_CURRENT_SLOT_LABEL="当前槽位"
   TEXT_TARGET_SLOT_LABEL="目标槽位"
   TEXT_FLASHING="刷写任务运行中，目标槽位"
@@ -55,9 +56,9 @@ if [ "$LANG" = "zh" ]; then
   TEXT_EFISP_FILES_OK="efisp 启动项已更新"
   TEXT_EFISP_SET_RW_FAILED="efisp 分区设置可写失败"
   TEXT_EFISP_FLASH_FAILED="efisp 刷写失败"
-  TEXT_EFISP_FLASH_OK="efisp 刷写完成"
+  TEXT_EFISP_FLASH_OK="BDS 已刷入 efisp 分区"
   TEXT_UPDATING_BDS_TOOLS="BDS 与 Tools 更新任务运行中"
-  TEXT_BDS_TOOLS_OK="BDS 与 Tools 更新任务已完成"
+  TEXT_BDS_TOOLS_OK="BDS 已刷入 efisp 分区，工具已更新"
   TEXT_BDS_TOOLS_FAIL="BDS 与 Tools 更新失败"
   TEXT_BDS_OLD_VER="你的假回锁是旧版，请OTA最新完整包并在重启前选择刷写到下一槽"
   TEXT_BDS_NOT_INSTALLED="你还没有安装假回锁，请重新安装模块选择全新安装"
@@ -65,11 +66,12 @@ if [ "$LANG" = "zh" ]; then
   TEXT_GBL_VULN_SKIP="已跳过BL刷写"
   TEXT_GBL_DETECT_FAILED="漏洞检测失败，继续流程"
   TEXT_NO_GBL_VULN="未检测到GBL漏洞"
-  TEXT_EFISP_WARN="efisp 刷写失败，继续刷入BL"
+  TEXT_EFISP_WARN="efisp 更新失败，已停止后续 ABL 刷写"
   TEXT_SET_RW_FAILED="分区设置可写失败"
   TEXT_FLASH_PART="刷写"
   TEXT_FLASH_OK="完成"
   TEXT_ALL_OK="刷写任务已完成（含 efisp）"
+  TEXT_PARTIAL_FAILED="部分操作失败，请查看日志"
   TEXT_ALL_OK_NO_EFISP="分区修补任务已完成（未刷写 ABL）"
   TEXT_BUSY="任务正在运行"
   TEXT_LOG_CLEARED="日志已清空"
@@ -90,6 +92,7 @@ else
   TEXT_IDLE="Waiting"
   TEXT_NO_SLOT="Cannot detect current slot"
   TEXT_NO_TARGET_SLOT="Cannot detect target slot"
+  TEXT_OTA_DUPLICATE="Canoe: this OTA was already processed or both ABL slots match; repeated processing blocked"
   TEXT_CURRENT_SLOT_LABEL="Current slot"
   TEXT_TARGET_SLOT_LABEL="Target slot"
   TEXT_FLASHING="Flash task running, target slot"
@@ -106,9 +109,9 @@ else
   TEXT_EFISP_FILES_OK="efisp boot entries updated"
   TEXT_EFISP_SET_RW_FAILED="efisp setrw failed"
   TEXT_EFISP_FLASH_FAILED="efisp flash failed"
-  TEXT_EFISP_FLASH_OK="efisp flash ok"
+  TEXT_EFISP_FLASH_OK="BDS flashed to the efisp partition"
   TEXT_UPDATING_BDS_TOOLS="BDS and Tools update task running"
-  TEXT_BDS_TOOLS_OK="BDS and Tools update task completed"
+  TEXT_BDS_TOOLS_OK="BDS flashed to the efisp partition; tools updated"
   TEXT_BDS_TOOLS_FAIL="BDS and Tools update failed"
   TEXT_BDS_OLD_VER="Your fake-lock is an old version. Please OTA the latest full package and select 'Flash to other slot' before rebooting."
   TEXT_BDS_NOT_INSTALLED="Fake-lock is not installed yet. Please reinstall the module and choose a fresh install."
@@ -116,11 +119,12 @@ else
   TEXT_GBL_VULN_SKIP="Skipped BL flash"
   TEXT_GBL_DETECT_FAILED="Vuln check failed"
   TEXT_NO_GBL_VULN="No GBL vuln found"
-  TEXT_EFISP_WARN="efisp failed, continue BL"
+  TEXT_EFISP_WARN="efisp update failed; further ABL writes stopped"
   TEXT_SET_RW_FAILED="setrw failed"
   TEXT_FLASH_PART="Flashing"
   TEXT_FLASH_OK="done"
   TEXT_ALL_OK="Flash task completed (with efisp)"
+  TEXT_PARTIAL_FAILED="Some operations failed; check the log"
   TEXT_ALL_OK_NO_EFISP="Partition patch task completed (ABL not flashed)"
   TEXT_BUSY="Task running"
   TEXT_LOG_CLEARED="Log cleared"
@@ -593,18 +597,24 @@ run_flash() {
   fi
 
   current_abl=$(partition_path abl "$current_slot")
+  ota_source_hash=$(sha256sum "$abl") || { write_state error "$TEXT_EXTRACT_FAILED"; return 1; }
+  ota_source_hash=${ota_source_hash%% *}
+  ota_marker=/data/adb/efi-manager/ota-canoe-$target_slot
+  if [ -f "$ota_marker" ] && [ "$(cat "$ota_marker")" = "$ota_source_hash" ]; then
+    write_state error "$TEXT_OTA_DUPLICATE"
+    return 1
+  fi
   if [ -s "$EFISP_DIR/boot.efi" ] && cmp -s "$current_abl" "$abl"; then
-    write_state error "Current and target loaders already match; OTA already processed"
+    write_state error "$TEXT_OTA_DUPLICATE"
     return 1
   fi
 
-  efisp_fail=0
   skip_abl_flash=0
   update_efisp "$abl" no
   res=$?
   if [ $res -eq 1 ]; then
-    efisp_fail=1
-    write_state running "$TEXT_EFISP_WARN"
+    write_state error "$TEXT_EFISP_WARN"
+    return 1
   elif [ $res -eq 2 ]; then
     skip_abl_flash=1
     write_log "$TEXT_GBL_VULN_SKIP"
@@ -637,9 +647,13 @@ run_flash() {
     fi
   fi
 
-  if [ $efisp_fail -eq 1 ] || [ $patch_fail -eq 1 ]; then
-    write_state warning "BL done, partial failed ($TEXT_TARGET_SLOT_LABEL: $target_slot)"
-  elif [ "$skip_abl_flash" = "1" ] && [ -n "$patch_args" ]; then
+  if [ $patch_fail -eq 1 ]; then
+    write_state warning "$TEXT_PARTIAL_FAILED ($TEXT_TARGET_SLOT_LABEL: $target_slot)"
+    return 1
+  fi
+  printf '%s\n' "$ota_source_hash" >"$ota_marker" || { write_state error "$TEXT_EFISP_WRITE_FAILED"; return 1; }
+  sync
+  if [ "$skip_abl_flash" = "1" ] && [ -n "$patch_args" ]; then
     write_log "$TEXT_PATCH_DONE ($TEXT_TARGET_SLOT_LABEL: $target_slot)"
     write_state success "$TEXT_PATCH_DONE ($TEXT_TARGET_SLOT_LABEL: $target_slot)"
   elif [ "$skip_abl_flash" = "1" ]; then
