@@ -20,11 +20,17 @@ On first install, when the current ABL lacks the GBL vulnerability,
 `customize.sh` looks for an older ABL in this order:
 
 1. **Local** — bundled inside the module ZIP at `$MODPATH/ablrepo/<product>/`
-2. **Cloud** — `https://raw.githubusercontent.com/superturtlee/gbl_root_canoe/main/ablrepo/<product>/`
+2. **Cloud** — `https://raw.githubusercontent.com/cvhhji/gbl_root_canoe/main/ablrepo/<product>/`
 
 Both locations use the same layout. The image is verified against `abl.sha256`
 before use. After verification, the ABL is re-patched to confirm it actually
 has the GBL vulnerability; only then is it flashed to the `abl` partition.
+
+The standalone application bundles the same images and uses the module's
+`bin/abl_repo.sh` helper. It selects only the exact product name, tries the bundled
+image first, and falls back to the same cloud repository when requested. A current
+ABL that already supports efisp does not need to be replaced. The system loader
+is generated from the current firmware image before the older ABL is installed.
 
 ## Adding a device
 

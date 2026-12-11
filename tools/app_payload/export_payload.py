@@ -48,7 +48,7 @@ def export(args):
             data = archive.read(name)
             if name in checks and digest(data) != checks[name]:
                 raise ValueError('Module checksum mismatch: ' + name)
-            if name.startswith(('bin/', 'efisp/')) or name in ('module.prop', 'BDS.efi', 'bds.efi'):
+            if name.startswith(('bin/', 'efisp/', 'ablrepo/')) or name in ('module.prop', 'BDS.efi', 'bds.efi'):
                 if name not in checks:
                     raise ValueError('Missing module checksum: ' + name)
                 entries['BDS.efi' if name == 'bds.efi' else name] = data
@@ -58,6 +58,20 @@ def export(args):
                 'efisp/tools/BLTools.efi', 'efisp/tools/ArbTools.efi'}
     if not required.issubset(entries):
         raise ValueError('Module components are incomplete')
+    if args.platform == 'canoe':
+        if 'bin/abl_repo.sh' not in entries:
+            raise ValueError('Missing ABL repository helper')
+        products = sorted(path.name for path in (source / 'ablrepo').iterdir() if (path / 'abl.img').is_file())
+        if not products:
+            raise ValueError('Missing bundled ABL images')
+        for product in products:
+            image = 'ablrepo/' + product + '/abl.img'
+            checksum = 'ablrepo/' + product + '/abl.sha256'
+            if image not in entries or checksum not in entries:
+                raise ValueError('Missing bundled ABL: ' + product)
+            expected = entries[checksum].decode().split()[0].lower()
+            if not re.fullmatch(r'[0-9a-f]{64}', expected) or digest(entries[image]) != expected:
+                raise ValueError('Bundled ABL checksum mismatch: ' + product)
     helper = source / 'submodules/hawi_image/build/hawi_image_android'
     if args.platform == 'canoe':
         entries['bin/hawi_image'] = helper.read_bytes()

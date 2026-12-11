@@ -284,47 +284,19 @@ BY_NAME_DIR=/dev/block/by-name
 RUNTIME_DIR=$MODPATH/tmp
 PERSIST_MNT=/mnt/vendor/persist
 EFISP_DIR=$PERSIST_MNT/efisp
-ABLREPO_URL="https://raw.githubusercontent.com/superturtlee/gbl_root_canoe/main/ablrepo"
+ABLREPO_URL="https://raw.githubusercontent.com/cvhhji/gbl_root_canoe/main/ablrepo"
 mkdir -p "$RUNTIME_DIR"
-
-verify_sha256() {
-  [ -f "$1" ] && [ -f "$2" ] || return 1
-  expected=$(cut -d' ' -f1 "$2" | tr -d '[:space:]')
-  actual=$(sha256sum "$1" | cut -d' ' -f1 | tr -d '[:space:]')
-  [ -n "$expected" ] && [ "$expected" = "$actual" ]
-}
-
-download_url() {
-  if command -v wget >/dev/null 2>&1; then
-    timeout 60 wget -O "$2" "$1" >/dev/null 2>&1
-  elif command -v curl >/dev/null 2>&1; then
-    timeout 60 curl -fL -o "$2" "$1" >/dev/null 2>&1
-  else
-    return 1
-  fi
-}
+. "$MODPATH/bin/abl_repo.sh" || abort "Missing ABL repository helper"
 
 fetch_abl_from_repo() {
-  product=$(getprop ro.product.name 2>/dev/null)
-  [ -z "$product" ] && return 1
-  local_dir="$MODPATH/ablrepo/$product"
-  if [ -f "$local_dir/abl.img" ]; then
-    if [ -f "$local_dir/abl.sha256" ] && verify_sha256 "$local_dir/abl.img" "$local_dir/abl.sha256"; then
-      cp "$local_dir/abl.img" "$RUNTIME_DIR/repo_abl.img"
-      ui_print "$T_ABLREPO_LOCAL"
-      return 0
-    fi
-    ui_print "$T_ABLREPO_LOCAL_BAD"
-  fi
-  ui_print "$T_ABLREPO_CLOUD"
-  if download_url "$ABLREPO_URL/$product/abl.sha256" "$RUNTIME_DIR/repo_abl.sha256" && \
-     download_url "$ABLREPO_URL/$product/abl.img" "$RUNTIME_DIR/repo_abl.img"; then
-    if verify_sha256 "$RUNTIME_DIR/repo_abl.img" "$RUNTIME_DIR/repo_abl.sha256"; then
-      return 0
-    fi
-    ui_print "$T_ABLREPO_CLOUD_BAD"
-  fi
-  return 1
+  repo_source=$(abl_repo_fetch "$MODPATH" "$RUNTIME_DIR/repo_abl.img" "$ABLREPO_URL") || return 1
+  case "$repo_source" in bundled) ui_print "$T_ABLREPO_LOCAL" ;; cloud) ui_print "$T_ABLREPO_CLOUD" ;; esac
+  probe_dir=$RUNTIME_DIR/repo-probe
+  mkdir -p "$probe_dir" || return 1
+  "$MODPATH/bin/extractfv" -o "$probe_dir" "$RUNTIME_DIR/repo_abl.img" >"$RUNTIME_DIR/repo-probe.log" 2>&1 &&
+    "$MODPATH/bin/patch_abl" "$probe_dir/LinuxLoader.efi" "$probe_dir/patched.efi" >>"$RUNTIME_DIR/repo-probe.log" 2>&1 &&
+    [ -s "$probe_dir/patched.efi" ] &&
+    ! grep -q 'Warning: Failed to patch ABL GBL' "$RUNTIME_DIR/repo-probe.log"
 }
 
 ui_print "$T_EFISP_TITLE"
