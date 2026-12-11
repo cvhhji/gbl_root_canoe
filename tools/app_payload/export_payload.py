@@ -2,7 +2,6 @@ import argparse
 import hashlib
 import json
 import re
-import shutil
 import subprocess
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -19,12 +18,18 @@ def safe_name(name):
     return name
 
 
+def source_revision(source):
+    revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
+    result = subprocess.run(['git', '-C', str(source), 'diff', '--no-ext-diff', '--no-textconv',
+                             '--ignore-cr-at-eol', '--exit-code', 'HEAD', '--'], capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError('Payload source changed during the build:\n' + result.stdout + result.stderr)
+    return revision
+
+
 def export(args):
     source = args.source.resolve()
-    revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
-    dirty = subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain', '--untracked-files=no'], text=True)
-    if dirty.strip():
-        raise ValueError('Payload source changed during the build:\n' + dirty)
+    revision = source_revision(source)
     entries = {}
     with zipfile.ZipFile(args.module) as archive:
         if archive.testzip() is not None:
