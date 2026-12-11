@@ -58,6 +58,10 @@ When flashing the module via a root manager (KernelSU, Magisk, or APatch), the s
 - **Volume Up (First-time installation):** The script extracts the current-slot `.abl`, cracks it into `boot.efi`, places `boot.efi` / `LinuxLoader.efi` / `BOOTENTRIES` into `/mnt/vendor/persist/efisp/`, and flashes `BDS.efi` to `efisp`. After this, reboot into Recovery and **format Data**. Once booted, install this module again (Volume Down the second time) to complete the installation.
 - **Volume Down (OTA retention or post-format):** Installs the OTA-update patch. After each OTA, open the module WebUI and flash again to retain the BL version.
 
+Installation separately offers **first-stage (init_boot)** and `vendor_boot` patches. The WebUI offers the same independent checkboxes: **Patch Current Slot** processes the active slot; **Flash To Other Slot** processes the OTA target slot. Select first-stage again after an OTA when retaining it on the new firmware.
+
+First-stage patching identifies supported ARM64 functions in stock `init` or an `init.real` preserved by a root wrapper. Other ramdisk entries and root files remain unchanged; unknown or ambiguous layouts are rejected. Debug mode saves `tmp/first_stage_a.img` or `tmp/first_stage_b.img` without writing a partition. Before a changed image is written, the full original is retained in the module's `backup/` directory; failed readback triggers restoration. Keep that backup before uninstalling or formatting Data. Uninstalling does not restore patched partitions.
+
 ### 2. Using the PC Toolkits (Linux / Windows)
 
 If you downloaded the `target_toolkit_linux` or `target_toolkit_windows` zip files:

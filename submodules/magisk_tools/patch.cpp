@@ -12,6 +12,7 @@
 
 #include "magiskboot.hpp"
 #include "boot-rs.hpp"
+#include "first_stage.hpp"
 
 static bool write_all(int fd, const void *data, size_t size) {
     auto *p = static_cast<const char *>(data);
@@ -390,4 +391,59 @@ int patch_vendor_boot(int argc, char *argv[]) {
 
     fprintf(stdout, "[+] 修补完成: vendor_boot%s\n", slot);
     return 0;
+}
+
+int patch_first_stage(int argc, char *argv[]) {
+    if (argc != 2) {
+        fprintf(stderr, "Usage: patch_tools patch_first_stage INPUT.img OUTPUT.img\n");
+        return 1;
+    }
+    char cwd[4096];
+    if (!getcwd(cwd, sizeof(cwd))) return 1;
+    auto absolute = [cwd](const char *path) {
+        return path[0] == '/' ? std::string(path) : std::string(cwd) + "/" + path;
+    };
+    std::string input = absolute(argv[0]), output = absolute(argv[1]);
+    struct stat st{};
+    if (lstat(output.c_str(), &st) == 0 || errno != ENOENT ||
+        stat(input.c_str(), &st) || !S_ISREG(st.st_mode) ||
+        st.st_size <= 0 || st.st_size > 64 * 1024 * 1024) {
+        fprintf(stderr, "Invalid input or output already exists\n");
+        return 1;
+    }
+    std::string source = full_read(input.c_str());
+    first_stage::Image info;
+    if (!first_stage::image_info(source, info)) {
+        fprintf(stderr, "Unsupported init_boot image or boot signature\n");
+        return 1;
+    }
+    WorkDir workdir;
+    if (!workdir || !write_file("input.img", source.data(), source.size()) ||
+        unpack("input.img", false, false) != 0 || !file_exists("ramdisk.cpio")) return 1;
+    std::string cpio = full_read("ramdisk.cpio"), entry, error;
+    bool changed = false;
+    if (cpio.size() > 128 * 1024 * 1024 || !first_stage::patch_cpio(cpio, changed, entry, error)) {
+        fprintf(stderr, "%s\n", error.empty() ? "Ramdisk is too large" : error.c_str());
+        return 1;
+    }
+    fprintf(stdout, "First-stage entry: %s; %s\n", entry.c_str(), changed ? "patched" : "already patched");
+    std::string result = source;
+    if (changed) {
+        if (!write_file("ramdisk.cpio", cpio.data(), cpio.size())) return 1;
+        unsetenv("PATCHVBMETAFLAG");
+        repack("input.img", "patched.img");
+        result = full_read("patched.img");
+        if (!first_stage::preserved_image(source, result) ||
+            unpack("patched.img", false, false) != 0 || full_read("ramdisk.cpio") != cpio) {
+            fprintf(stderr, "Repacked init_boot verification failed\n");
+            return 1;
+        }
+    }
+    int fd = open(output.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0) return 1;
+    bool ok = write_all(fd, result.data(), result.size());
+    if (ok && fsync(fd)) ok = false;
+    if (close(fd)) ok = false;
+    if (!ok) unlink(output.c_str());
+    return ok ? 0 : 1;
 }

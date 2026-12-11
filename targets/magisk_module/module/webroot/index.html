@@ -1189,13 +1189,14 @@ const i18n = {
     confirmPatchPart: "确认修补分区",
     modalBdsStep1: "将把 BDS.efi 刷入 efisp 分区，并用模块自带的 efisp 文件夹（BOOTENTRIES 与 tools）替换 persist 上的启动根目录。不会改动 ABL 与 boot.efi。",
     modalBdsStep2: "第二次确认: 这是高风险写入操作，错误的 BDS 或 efisp 写入可能导致无法进入启动菜单。确认后将立即开始。",
-    modalPatchStep1: (slot) => `将对当前活动槽位 ${slot} 执行勾选的修补操作。调试模式下不会执行实际修补。`,
+    modalPatchStep1: (slot) => `将对当前活动槽位 ${slot} 执行勾选的修补操作。调试模式只生成 first-stage 镜像，不写入分区。`,
     modalPatchStep2: "第二次确认：修补分区属于高风险操作，错误会导致系统无法启动，确认后立即执行。",
     toastStartBdsTools: "BDS/Tools 更新任务已启动",
     toastBdsToolsDone: "BDS/Tools 更新任务运行成功",
     clearLog: "清空日志",
     updateEfisp: "更新 efisp（默认开启）",
     debugMode: "调试模式（仅处理不刷写，efisp 目录使用模块 tmp/efisp）",
+    lblPatchFirstStage: "修补 first-stage（init_boot）",
     lblPatchVendorBoot: "修补 vendor_boot 分区",
     warning: "刷写对象是 bootloader 相关分区，风险较高。开始前请确认镜像与机型严格匹配。",
     imageMap: "镜像映射",
@@ -1278,6 +1279,7 @@ const i18n = {
     clearLog: "Clear Log",
     updateEfisp: "Update efisp (on by default)",
     debugMode: "Debug Mode (process only, no flash; efisp dir uses module tmp/efisp)",
+    lblPatchFirstStage: "Patch first-stage (init_boot)",
     lblPatchVendorBoot: "Patch vendor_boot partition",
     warning: "Flashing bootloader partitions is high risk. Verify images match your device before starting.",
     imageMap: "Image Mapping",
@@ -1352,6 +1354,7 @@ const elements = {
   cancelConfirmButton: document.getElementById("cancelConfirmButton"),
   updateEfispCheckbox: document.getElementById("updateEfispCheckbox"),
   debugModeCheckbox: document.getElementById("debugModeCheckbox"),
+  patchFirstStageCheckbox: document.getElementById("patchFirstStageCheckbox"),
   patchVendorBootCheckbox: document.getElementById("patchVendorBootCheckbox"),
   pageTitle: document.getElementById("pageTitle")
 };
@@ -1379,6 +1382,7 @@ function applyLanguage(lang) {
   setText("#lblTaskStatus", t.taskStatus);
   setText("#lblUpdateEfisp", t.updateEfisp);
   setText("#lblDebugMode", t.debugMode);
+  setText("#lblPatchFirstStage", t.lblPatchFirstStage);
   setText("#lblPatchVendorBoot", t.lblPatchVendorBoot);
   setText("#lblWarning", t.warning);
   setText("#lblImageMap", t.imageMap);
@@ -1659,14 +1663,17 @@ function closeConfirmModal() {
 
 function getPatchArgString() {
   const parts = [];
+  if (elements.patchFirstStageCheckbox.checked) parts.push("first_stage=1");
   if (elements.patchVendorBootCheckbox.checked) parts.push("vendor_boot=1");
   if (elements.debugModeCheckbox.checked) parts.push("debug=1");
   return parts.join(",");
 }
 
 function getSelectedPatchName() {
-  if (elements.patchVendorBootCheckbox.checked) return "vendor_boot";
-  return "";
+  const names = [];
+  if (elements.patchFirstStageCheckbox.checked) names.push("first-stage (init_boot)");
+  if (elements.patchVendorBootCheckbox.checked) names.push("vendor_boot");
+  return names.join(" + ");
 }
 
 function openConfirmModal(action) {
@@ -1899,6 +1906,9 @@ async function init() {
   });
 
   elements.patchPartButton.addEventListener("click", () => openConfirmModal("patch-part"));
+  elements.patchFirstStageCheckbox.addEventListener("change", () => {
+    if (state.status) renderStatus(state.status);
+  });
   elements.patchVendorBootCheckbox.addEventListener("change", () => {
     if (state.status) renderStatus(state.status);
   });
@@ -1980,6 +1990,11 @@ init();
       <label class="option-check" for="debugModeCheckbox">
         <input id="debugModeCheckbox" type="checkbox" />
         <span id="lblDebugMode">调试模式（仅处理不刷写，生成的文件保存在 tmp 目录）</span>
+      </label>
+
+      <label class="option-check" for="patchFirstStageCheckbox">
+        <input id="patchFirstStageCheckbox" type="checkbox" />
+        <span id="lblPatchFirstStage">修补 first-stage（init_boot）</span>
       </label>
 
       <label class="option-check" for="patchVendorBootCheckbox">

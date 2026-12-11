@@ -45,6 +45,7 @@ fi
 JNI="$SRC/native/src"
 
 cp "$ROOT/patch.cpp" "$JNI/boot/patch.cpp"
+cp "$ROOT/first_stage.hpp" "$JNI/boot/first_stage.hpp"
 
 if ! grep -q 'boot/patch.cpp' "$JNI/Android.mk"; then
   sed -i 's|    boot/main.cpp|    boot/patch.cpp \\\n    boot/main.cpp|' "$JNI/Android.mk"
@@ -56,6 +57,14 @@ fi
 
 if ! grep -q 'int patch_vendor_boot' "$JNI/boot/magiskboot.hpp"; then
   sed -i '/int split_image_dtb(const char \*filename, bool skip_decomp = false);/ a\int patch_vendor_boot(int argc, char *argv[]);' "$JNI/boot/magiskboot.hpp"
+fi
+
+if ! grep -q 'action == "patch_first_stage"' "$JNI/boot/main.cpp"; then
+  sed -i 's|    if (argc > 2 \&\& action == "patch_vendor") {|    if (action == "patch_first_stage") {\n        return patch_first_stage(argc - 2, argv + 2);\n    } else if (argc > 2 \&\& action == "patch_vendor") {|' "$JNI/boot/main.cpp"
+fi
+
+if ! grep -q 'int patch_first_stage' "$JNI/boot/magiskboot.hpp"; then
+  sed -i '/int patch_vendor_boot(int argc, char \*argv\[\]);/ a\int patch_first_stage(int argc, char *argv[]);' "$JNI/boot/magiskboot.hpp"
 fi
 
 mkdir -p "$SRC/native/out/generated"
@@ -80,7 +89,7 @@ mkdir -p "$SRC/native/out/arm64-v8a"
 cp "$SRC/native/out/rust/aarch64-linux-android/release/libmagiskboot.a" \
    "$SRC/native/out/arm64-v8a/libmagiskboot-rs.a"
 
-echo "[patch_tools] 编译 magiskboot（含 patch_vendor）..."
+echo "[patch_tools] 编译 magiskboot（含 vendor_boot 和 first-stage）..."
 cd "$SRC/native"
 "$ONDK/ndk-build" B_BOOT=1 B_CRT0=1 NDK_PROJECT_PATH=. NDK_APPLICATION_MK=src/Application.mk APP_ABI=arm64-v8a -j"$JOBS"
 cd "$ROOT"

@@ -61,6 +61,9 @@ sed -i "s|^description=.*|description=$module_description|" "$MODPATH/module.pro
 
 if [ "$LANG" = "zh" ]; then
   T_OPT_MENU="====================================="
+  T_FIRST_STAGE_ASK="是否修补 first-stage（init_boot）？"
+  T_FIRST_STAGE_RUN="- 正在修补当前槽位 first-stage..."
+  T_FIRST_STAGE_DONE="first-stage 修补完成"
   T_OPT_ASK="是否修补 vendor_boot 分区？"
   T_OPT_UP_YES="音量上 = 启用修补"
   T_OPT_DOWN_SKIP="音量下 = 跳过修补"
@@ -113,6 +116,9 @@ if [ "$LANG" = "zh" ]; then
   T_DONE_NO="安装完成，请重启系统即可"
 else
   T_OPT_MENU="====================================="
+  T_FIRST_STAGE_ASK="Patch first-stage (init_boot)?"
+  T_FIRST_STAGE_RUN="- Patching first-stage in the current slot..."
+  T_FIRST_STAGE_DONE="First-stage patch completed"
   T_OPT_ASK="Patch the vendor_boot partition?"
   T_OPT_UP_YES="Vol+ = Enable patches"
   T_OPT_DOWN_SKIP="Vol‑ = Skip patches"
@@ -176,6 +182,30 @@ set_perm_recursive "$MODPATH/bin" 0 0 0755 0755
 set_perm_recursive "$MODPATH/webroot" 0 0 0755 0644
 set_perm "$MODPATH/module.prop" 0 0 0644
 set_perm "$MODPATH/customize.sh" 0 0 0755
+
+previous_module="/data/adb/modules/$KSU_MODULE"
+if [ "$previous_module" != "$MODPATH" ] && [ -d "$previous_module/backup" ]; then
+  [ ! -L "$previous_module/backup" ] && [ -z "$(find "$previous_module/backup" -type l)" ] || abort "Invalid backup directory"
+  cp -af "$previous_module/backup" "$MODPATH/" || abort "Cannot preserve first-stage backups"
+  set_perm_recursive "$MODPATH/backup" 0 0 0700 0600
+fi
+
+ui_print ""
+ui_print "$T_FIRST_STAGE_ASK"
+ui_print "$T_OPT_UP_YES"
+ui_print "$T_OPT_DOWN_SKIP"
+while true; do
+  first_stage_key=$(read_volume_key)
+  case "$first_stage_key" in
+  up)
+    ui_print "$T_FIRST_STAGE_RUN"
+    sh "$MODPATH/bin/bl_flasher.sh" patch first_stage=1 || abort "$T_PATCH_FAIL"
+    ui_print "$T_FIRST_STAGE_DONE"
+    break
+    ;;
+  down) break ;;
+  esac
+done
 
 detect_current_slot() {
   case "$(getprop ro.boot.slot_suffix 2>/dev/null)" in
@@ -379,7 +409,7 @@ while true; do
     fi
     sync
     ui_print "$T_DONE_YES"
-    rm -rf "$RUNTIME_DIR"
+    rm -f "$RUNTIME_DIR/LinuxLoader.efi" "$RUNTIME_DIR/patched.efi"
     break
   elif [ "$keyevent" = "down" ]; then
     if [ -d "$EFISP_DIR" ] && [ ! -s "$EFISP_DIR/MENU.ID" ]; then
@@ -387,7 +417,7 @@ while true; do
     fi
     ui_print "$T_SEL_NO"
     ui_print "$T_DONE_NO"
-    rm -rf "$RUNTIME_DIR"
+    rm -f "$RUNTIME_DIR/LinuxLoader.efi" "$RUNTIME_DIR/patched.efi"
     break
   fi
 done

@@ -58,6 +58,10 @@
 - **按音量上键 (首次全新安装)：** 脚本会提取当前槽位的 `.abl`，破解为 `boot.efi`，将 `boot.efi` / `LinuxLoader.efi` / `BOOTENTRIES` 放入 `/mnt/vendor/persist/efisp/`，并将 `BDS.efi` 刷入 `efisp`。完成后，请重启手机进入 Recovery 模式**格式化 Data**。开机后，请再次刷入本模块（第二次刷入时按音量下键）以走完完整安装流程。
 - **按音量下键 (非首次安装的日常 OTA 保留)：** 安装 OTA 更新补丁。每次 OTA 后，打开模块 WebUI 重新刷写以保留 BL 版本。
 
+安装时分别选择 **first-stage（init_boot）** 与 `vendor_boot` 修补。WebUI 提供两个独立开关：“修补当前槽位分区”处理活动槽位，“刷写到另一槽位”处理 OTA 目标槽位。OTA 后需要在新固件保留 first-stage 修补时，请重新勾选该项。
+
+first-stage 按 ARM64 函数特征识别原版 `init` 或 root 引导保存的 `init.real`，保留其余 ramdisk 成员和 root 文件；未知或歧义布局会被拒绝。调试模式只生成 `tmp/first_stage_a.img` 或 `tmp/first_stage_b.img`。实际写入前，完整原镜像保存在模块 `backup/`，写后校验失败会尝试恢复。卸载模块或格式化 Data 前请另存备份；卸载不会恢复已修补分区。
+
 ### 2. 使用 PC 工具包 (Linux / Windows)
 
 如果你下载的是 `target_toolkit_linux` 或 `target_toolkit_windows` 的发布压缩包：
