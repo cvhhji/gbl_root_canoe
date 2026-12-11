@@ -1478,6 +1478,10 @@ function escapeHtml(str) {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function slotLabel(slot) {
+  return slot === "_a" ? "A" : slot === "_b" ? "B" : slot;
+}
+
 function renderTable(currentSlot, targetSlot) {
   const t = i18n[state.lang];
   if (currentSlot === "-" || targetSlot === "-") {
@@ -1498,7 +1502,7 @@ function localizedTaskMessage(status) {
   let suffix = "";
   if (slotMatch) {
     const current = /当前槽位|current slot/i.test(slotMatch[1]);
-    suffix = ` (${current ? t.currentSlot : t.targetSlot}: ${slotMatch[2]})`;
+    suffix = ` (${current ? t.currentSlot : t.targetSlot}: ${slotLabel(slotMatch[2])})`;
   }
   if (status.STATE === "idle") {
     return /日志已清空|log cleared/i.test(message) ? t.toastLogCleared : t.waitOperate;
@@ -1543,8 +1547,8 @@ function renderStatus(status) {
     warning: t.statusWarning,
     error: t.statusError
   };
-  elements.currentSlot.textContent = cur;
-  elements.targetSlot.textContent = tar;
+  elements.currentSlot.textContent = slotLabel(cur);
+  elements.targetSlot.textContent = slotLabel(tar);
   elements.taskMessage.textContent = msg;
   elements.updatedAt.textContent = status.UPDATED_AT || "-";
   elements.stateChip.textContent = statusLabels[visibleState] || `${state.lang === "zh" ? "状态" : "Status"}: ${visibleState}`;
@@ -1552,7 +1556,7 @@ function renderStatus(status) {
   if (st === "success") elements.stateChip.classList.add("chip-success");
   else if (st === "error") elements.stateChip.classList.add("chip-danger");
   else if (st === "warning" || run) elements.stateChip.classList.add("chip-warn");
-  elements.slotChip.textContent = (cur !== "-" && tar !== "-") ? `${state.lang === "zh" ? "当前" : "Current"} ${cur} → ${state.lang === "zh" ? "目标" : "Target"} ${tar}` : t.slotUnknown;
+  elements.slotChip.textContent = (cur !== "-" && tar !== "-") ? `${state.lang === "zh" ? "当前" : "Current"} ${slotLabel(cur)} → ${state.lang === "zh" ? "目标" : "Target"} ${slotLabel(tar)}` : t.slotUnknown;
   const canOperate = !state.compatibilityError && hasValidStatus(status);
   elements.flashButton.disabled = run || !canOperate;
   elements.bdsToolsButton.disabled = run || !canOperate;
@@ -1564,7 +1568,7 @@ function taskSlotSuffix() {
   if (!state.activeTaskSlot || !state.activeTaskScope) return "";
   const t = i18n[state.lang];
   const label = state.activeTaskScope === "current" ? t.currentSlot : t.targetSlot;
-  return ` (${label}: ${state.activeTaskSlot})`;
+  return ` (${label}: ${slotLabel(state.activeTaskSlot)})`;
 }
 
 function notifyTaskFinished(stateStr) {
@@ -1684,7 +1688,7 @@ function openConfirmModal(action) {
     elements.nextConfirmButton.textContent = t.continue;
   } else if (action === "patch-part") {
     document.querySelector("#modalTitle").textContent = t.confirmPatchPart;
-    elements.confirmText.textContent = t.modalPatchStep1(state.status?.CURRENT_SLOT || "?");
+    elements.confirmText.textContent = t.modalPatchStep1(slotLabel(state.status?.CURRENT_SLOT || "?"));
     elements.nextConfirmButton.textContent = t.continue;
   } else {
     document.querySelector("#modalTitle").textContent = t.confirmFlash;
@@ -1695,11 +1699,11 @@ function openConfirmModal(action) {
     let msg = "";
 
     if (!efisp && patchName) {
-      msg = t.modalStep1PatchOnly(tar, patchName);
+      msg = t.modalStep1PatchOnly(slotLabel(tar), patchName);
     } else if (dbg) {
       msg = t.modalStep1Debug;
     } else {
-      msg = t.modalStep1Normal(tar);
+      msg = t.modalStep1Normal(slotLabel(tar));
       msg += efisp ? t.withEfisp : t.noEfisp;
       if (patchName) msg += t.withPatch(patchName);
       msg += t.confirmSlot;
@@ -1789,7 +1793,7 @@ function startFlash() {
   const patchArgs = getPatchArgString();
   const fullMode = patchArgs ? `${baseMode},${patchArgs}` : baseMode;
   const targetSlot = state.status?.TARGET_SLOT || "?";
-  const startMessage = `${dbg ? t.toastStartDebug : t.toastStartFlash} (${t.targetSlot}: ${targetSlot})`;
+  const startMessage = `${dbg ? t.toastStartDebug : t.toastStartFlash} (${t.targetSlot}: ${slotLabel(targetSlot)})`;
 
   return startTask("start", fullMode, startMessage, "target", targetSlot);
 }
@@ -1797,7 +1801,7 @@ function startFlash() {
 function startPatchPart() {
   const t = i18n[state.lang];
   const currentSlot = state.status?.CURRENT_SLOT || "?";
-  const startMessage = `${t.toastStartPatch} (${t.currentSlot}: ${currentSlot})`;
+  const startMessage = `${t.toastStartPatch} (${t.currentSlot}: ${slotLabel(currentSlot)})`;
   return startTask("start-patch", getPatchArgString(), startMessage, "current", currentSlot);
 }
 
