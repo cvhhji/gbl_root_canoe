@@ -51,10 +51,6 @@ if [ "$mode" = debug ]; then
   echo "First-stage image: $output"
   exit 0
 fi
-if [ "$after" = "$before" ]; then
-  echo "First-stage already patched: init_boot$slot"
-  exit 0
-fi
 [ "$(first_stage_hash "$node")" = "$before" ] || { echo 'init_boot changed during preparation' >&2; exit 1; }
 original_ro=$(blockdev --getro "$node") || exit 1
 case "$original_ro" in 0 | 1) ;; *) exit 1 ;; esac
