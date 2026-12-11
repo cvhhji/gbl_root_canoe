@@ -39,7 +39,7 @@ if [ "$LANG" = "zh" ]; then
   TEXT_IDLE="等待操作"
   TEXT_NO_SLOT="无法识别当前槽位"
   TEXT_NO_TARGET_SLOT="无法计算目标槽位"
-  TEXT_OTA_DUPLICATE="Canoe：本次 OTA 已处理或两槽 ABL 已相同，已阻止重复操作"
+  TEXT_OTA_DUPLICATE="Canoe：目标槽 ABL 已替换为旧版，已阻止再次从旧 ABL 生成 boot.efi"
   TEXT_CURRENT_SLOT_LABEL="当前槽位"
   TEXT_TARGET_SLOT_LABEL="目标槽位"
   TEXT_FLASHING="刷写任务运行中，目标槽位"
@@ -92,7 +92,7 @@ else
   TEXT_IDLE="Waiting"
   TEXT_NO_SLOT="Cannot detect current slot"
   TEXT_NO_TARGET_SLOT="Cannot detect target slot"
-  TEXT_OTA_DUPLICATE="Canoe: this OTA was already processed or both ABL slots match; repeated processing blocked"
+  TEXT_OTA_DUPLICATE="Canoe: the target ABL was already replaced; regenerating boot.efi from the old ABL was blocked"
   TEXT_CURRENT_SLOT_LABEL="Current slot"
   TEXT_TARGET_SLOT_LABEL="Target slot"
   TEXT_FLASHING="Flash task running, target slot"
@@ -600,13 +600,21 @@ run_flash() {
   ota_source_hash=$(sha256sum "$abl") || { write_state error "$TEXT_EXTRACT_FAILED"; return 1; }
   ota_source_hash=${ota_source_hash%% *}
   ota_marker=$EFISP_DIR/.ota-canoe-$target_slot
-  if [ -f "$ota_marker" ] && [ "$(cat "$ota_marker")" = "$ota_source_hash" ]; then
+  if [ -s "$EFISP_DIR/boot.efi" ] && [ -f "$ota_marker" ] &&
+    [ "$(awk -F '|' '$1 == "v2" && NF == 3 && $2 != $3 { print $3 }' "$ota_marker")" = "$ota_source_hash" ]; then
     write_state error "$TEXT_OTA_DUPLICATE"
     return 1
   fi
   if [ -s "$EFISP_DIR/boot.efi" ] && cmp -s "$current_abl" "$abl"; then
-    write_state error "$TEXT_OTA_DUPLICATE"
-    return 1
+    (detect_gbl_vulnerability "$abl")
+    probe_result=$?
+    if [ "$probe_result" -eq 0 ]; then
+      write_state error "$TEXT_OTA_DUPLICATE"
+      return 1
+    elif [ "$probe_result" -ne 2 ]; then
+      write_state error "$TEXT_EXTRACT_FAILED"
+      return 1
+    fi
   fi
 
   skip_abl_flash=0
@@ -651,7 +659,9 @@ run_flash() {
     write_state warning "$TEXT_PARTIAL_FAILED ($TEXT_TARGET_SLOT_LABEL: $target_slot)"
     return 1
   fi
-  printf '%s\n' "$ota_source_hash" >"$ota_marker" || { write_state error "$TEXT_EFISP_WRITE_FAILED"; return 1; }
+  ota_result_hash=$(sha256sum "$abl") || { write_state error "$TEXT_EXTRACT_FAILED"; return 1; }
+  ota_result_hash=${ota_result_hash%% *}
+  printf 'v2|%s|%s\n' "$ota_source_hash" "$ota_result_hash" >"$ota_marker" || { write_state error "$TEXT_EFISP_WRITE_FAILED"; return 1; }
   sync
   if [ "$skip_abl_flash" = "1" ] && [ -n "$patch_args" ]; then
     write_log "$TEXT_PATCH_DONE ($TEXT_TARGET_SLOT_LABEL: $target_slot)"
