@@ -85,6 +85,7 @@
 #define MAX_APP_STR_LEN 64
 #define MAX_NUM_FS 10
 #define DEFAULT_STACK_CHK_GUARD 0xc0c0c0c0
+#define BOOT_MENU_KEY_TIMEOUT_MS 2000
 
 
 
@@ -118,7 +119,10 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
   UINT8         KeyDetected = 0;
 
 
-  gST->ConIn->Reset (gST->ConIn, FALSE);
+  if (gST->ConIn == NULL || gST->ConIn->WaitForKey == NULL) {
+    DEBUG ((EFI_D_ERROR, "Boot menu input is unavailable\n"));
+    return FALSE;
+  }
 
 
   Status = gBS->CreateEvent (
@@ -146,8 +150,8 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
   }
 
 
-  WaitList[0] = gST->ConIn->WaitForKey;
-  WaitList[1] = TimerEvent;
+  WaitList[0] = TimerEvent;
+  WaitList[1] = gST->ConIn->WaitForKey;
 
   while (TRUE) {
     Status = gBS->WaitForEvent (2, WaitList, &EventIndex);
@@ -156,7 +160,7 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
       break;
     }
 
-    if (EventIndex == 0) {
+    if (EventIndex == 1) {
 
       Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
       if (!EFI_ERROR (Status)) {
@@ -190,6 +194,7 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 {
 
   EFI_STATUS Status;
+  UINT8      MenuRequested;
 
 
 
@@ -224,6 +229,9 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
 
   AtUiDisableWatchdogs ();
+  MenuRequested = WaitForVolumeUpKey (BOOT_MENU_KEY_TIMEOUT_MS);
+  DEBUG ((EFI_D_INFO, "SFB: power-on volume-up detected=%u\n", MenuRequested));
+
   Status = SfbMemFixupInstall ();
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "Memory fix-ups incomplete: %r\n", Status));
@@ -240,7 +248,6 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   }
 
   {
-    UINT8  MenuRequested;
 
 
 
@@ -250,8 +257,6 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
 
 
-    MenuRequested = WaitForVolumeUpKey (1000);
-    DEBUG ((EFI_D_INFO, "SFB: power-on volume-up detected=%u\n", MenuRequested));
 
 
 
