@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <cstring>
 #include <elf.h>
 #include <string>
@@ -233,9 +232,10 @@ static bool patch_cpio(std::string &cpio, bool &changed, std::string &entry_name
     if (target->checksum) {
         uint32_t sum = 0;
         for (unsigned char c : content) sum += c;
-        char value[9];
-        snprintf(value, sizeof(value), "%08x", sum);
-        memcpy(cpio.data() + target->header + 102, value, 8);
+        constexpr char digits[] = "0123456789abcdef";
+        for (size_t i = 0; i < 8; ++i) {
+            cpio[target->header + 102 + i] = digits[(sum >> ((7 - i) * 4)) & 15];
+        }
     }
     return true;
 }
