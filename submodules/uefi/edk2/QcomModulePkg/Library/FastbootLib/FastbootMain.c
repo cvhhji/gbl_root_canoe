@@ -98,7 +98,6 @@ found at
 
 #define USB_BUFF_SIZE USB_BUFFER_SIZE
 
-/* Global fastboot data */
 static FastbootDeviceData Fbd;
 static USB_DEVICE_DESCRIPTOR_SET DescSet;
 
@@ -110,41 +109,41 @@ struct {
   EFI_USB_SUPERSPEED_USB_DESCRIPTOR SsUsbDescriptor;
   EFI_USB_SUPERSPEEDPLUS_USB_DESCRIPTOR SspUsbDescriptor;
 } BinaryObjectStore = {
-    // BOS Descriptor
+
     {
-        sizeof (EFI_USB_BOS_DESCRIPTOR), // Descriptor Size
-        USB_DESC_TYPE_BOS,               // Descriptor Type
-        sizeof (BinaryObjectStore),      // Total Length
-        3                                // Number of device capabilities
+        sizeof (EFI_USB_BOS_DESCRIPTOR),
+        USB_DESC_TYPE_BOS,
+        sizeof (BinaryObjectStore),
+        3
     },
-    // USB2 Extension Desc
+
     {
-        sizeof (EFI_USB_USB_20_EXTENSION_DESCRIPTOR), // Descriptor Size
-        USB_DESC_TYPE_DEVICE_CAPABILITY,   // Device Capability Type descriptor
-        USB_DEV_CAP_TYPE_USB_20_EXTENSION, // USB 2.0 Extension Capability Type
-        0x6                                // Supported device level features
+        sizeof (EFI_USB_USB_20_EXTENSION_DESCRIPTOR),
+        USB_DESC_TYPE_DEVICE_CAPABILITY,
+        USB_DEV_CAP_TYPE_USB_20_EXTENSION,
+        0x6
     },
-    // Super Speed Device Capability Desc
+
     {
-        sizeof (EFI_USB_SUPERSPEED_USB_DESCRIPTOR), // Descriptor Size
-        USB_DESC_TYPE_DEVICE_CAPABILITY, // Device Capability Type descriptor
-        USB_DEV_CAP_TYPE_SUPERSPEED_USB, // SuperSpeed Device Capability Type
-        0x00,                            // Supported device level features
-        0x0E, // Speeds Supported by the device: SS, HS and FS
-        0x01, // Functionality support
-        0x07, // U1 Device Exit Latency
-        0x65  // U2 Device Exit Latency
+        sizeof (EFI_USB_SUPERSPEED_USB_DESCRIPTOR),
+        USB_DESC_TYPE_DEVICE_CAPABILITY,
+        USB_DEV_CAP_TYPE_SUPERSPEED_USB,
+        0x00,
+        0x0E,
+        0x01,
+        0x07,
+        0x65
     },
-    // Super Speed Plus Device Capability Desc
+
     {
-        sizeof (EFI_USB_SUPERSPEEDPLUS_USB_DESCRIPTOR), // Descriptor Size
-        USB_DESC_TYPE_DEVICE_CAPABILITY, // Device Capability Type descriptor
-        USB_DEV_CAP_TYPE_SUPERSPEEDPLUS_USB, //SuperSpeedPlus Device Capability
-        0x00, // Reserved
-        0x00000001, // Attributes
-        0x1100, // Functionality Support
-        0x00, // Reserved
-        {0x000A4030, 0x000A40B0}, // Sublink Speed Attribute
+        sizeof (EFI_USB_SUPERSPEEDPLUS_USB_DESCRIPTOR),
+        USB_DESC_TYPE_DEVICE_CAPABILITY,
+        USB_DEV_CAP_TYPE_SUPERSPEEDPLUS_USB,
+        0x00,
+        0x00000001,
+        0x1100,
+        0x00,
+        {0x000A4030, 0x000A40B0},
     }
 };
 
@@ -153,7 +152,6 @@ FastbootDeviceData *GetFastbootDeviceData (VOID)
   return &Fbd;
 }
 
-/* Dummy function needed for event notification callback */
 STATIC VOID
 DummyNotify (IN EFI_EVENT Event, IN VOID *Context)
 {
@@ -191,7 +189,6 @@ STATIC EFI_STATUS FastbootUsbDeviceStart (VOID)
     gBS->CloseEvent (UsbConfigEvt);
   }
 
-  /* Locate the USBFastboot  Protocol from DXE */
   Status = gBS->LocateProtocol (&UsbDeviceProtolGuid, NULL,
                                 (VOID **)&Fbd.UsbDeviceProtocol);
   if (Status != EFI_SUCCESS) {
@@ -199,14 +196,12 @@ STATIC EFI_STATUS FastbootUsbDeviceStart (VOID)
     return Status;
   }
 
-  /* Register fastboot commands, allocate usb buffer*/
   Status = FastbootCmdsInit ();
   if (Status != EFI_SUCCESS) {
     DEBUG ((EFI_D_ERROR, "couldnt init fastboot , exiting"));
     return Status;
   }
 
-  /* Build the descriptor for fastboot */
   BuildDefaultDescriptors (&DevDesc, &Descriptors, &SSDevDesc, &SSDescriptors);
   UsbSpeedDataSize = sizeof (UsbMaxSupportSpeed);
   Status = gRT->GetVariable ((CHAR16 *)L"UsbfnMaxSpeed",
@@ -229,7 +224,6 @@ STATIC EFI_STATUS FastbootUsbDeviceStart (VOID)
   DescSet.StringDescriptorCount = 5;
   DescSet.StringDescritors = StrDescriptors;
 
-  /* Start the usb device */
   Status = Fbd.UsbDeviceProtocol->StartEx (&DescSet);
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR,
@@ -237,7 +231,6 @@ STATIC EFI_STATUS FastbootUsbDeviceStart (VOID)
     return EFI_NOT_STARTED;
   }
 
-  /* Allocate buffers required to receive the data from Host*/
   Status = Fbd.UsbDeviceProtocol->AllocateTransferBuffer (USB_BUFF_SIZE,
                                                           &Fbd.gRxBuffer);
   if (EFI_ERROR (Status)) {
@@ -246,7 +239,6 @@ STATIC EFI_STATUS FastbootUsbDeviceStart (VOID)
     return EFI_OUT_OF_RESOURCES;
   }
 
-  /* Allocate buffers required to send data from device to Host*/
   Status = Fbd.UsbDeviceProtocol->AllocateTransferBuffer (USB_BUFF_SIZE,
                                                           &Fbd.gTxBuffer);
   if (EFI_ERROR (Status)) {
@@ -260,13 +252,11 @@ STATIC EFI_STATUS FastbootUsbDeviceStart (VOID)
   return Status;
 }
 
-/* API to stop USB device when booting to kernel, used for "fastboot boot" */
 EFI_STATUS
 FastbootUsbDeviceStop (VOID)
 {
   EFI_STATUS Status;
 
-  /* Free the Rx & Tx Buffers */
   Status = Fbd.UsbDeviceProtocol->FreeTransferBuffer (Fbd.gTxBuffer);
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "Fastboot USB: Unable to free Tx Buffer\n"));
@@ -283,13 +273,11 @@ FastbootUsbDeviceStop (VOID)
   return Status;
 }
 
-/* Process bulk transfer out come for Rx */
 STATIC EFI_STATUS
 ProcessBulkXfrCompleteRx (IN USB_DEVICE_TRANSFER_OUTCOME *Uto)
 {
   EFI_STATUS Status = EFI_SUCCESS;
 
-  // switch on the transfer status
   switch (Uto->Status) {
   case UsbDeviceTransferStatusCompleteOK:
     if (FastbootCurrentState () == ExpectDataState)
@@ -299,29 +287,27 @@ ProcessBulkXfrCompleteRx (IN USB_DEVICE_TRANSFER_OUTCOME *Uto)
     break;
 
   case UsbDeviceTransferStatusCancelled:
-    // if usb connected, retry, otherwise wait to get connected, then retry
+
     DEBUG ((EFI_D_ERROR, "Bulk in XFR aborted\n"));
     Status = EFI_ABORTED;
     break;
 
-  default: // Other statuses should not occur
+  default:
     Status = EFI_DEVICE_ERROR;
     break;
   }
   return Status;
 }
 
-/* Process bulk transfer out come for Tx */
 STATIC EFI_STATUS
 ProcessBulkXfrCompleteTx (IN USB_DEVICE_TRANSFER_OUTCOME *Uto)
 {
   EFI_STATUS Status = EFI_SUCCESS;
 
-  // Switch on the transfer status
   switch (Uto->Status) {
   case UsbDeviceTransferStatusCompleteOK:
     DEBUG ((EFI_D_VERBOSE, "UsbDeviceTransferStatusCompleteOK\n"));
-    /* Just Queue the next recieve, must be a Command */
+
     if (FastbootCurrentState () == ExpectDataState)
       Status = Fbd.UsbDeviceProtocol->Send (ENDPOINT_IN, GetXfrSize (),
                                             FastbootDloadBuffer ());
@@ -335,7 +321,7 @@ ProcessBulkXfrCompleteTx (IN USB_DEVICE_TRANSFER_OUTCOME *Uto)
     Status = EFI_ABORTED;
     break;
 
-  default: // Other statuses should not occur
+  default:
     DEBUG ((EFI_D_ERROR, "unhandled trasnfer status"));
     Status = EFI_DEVICE_ERROR;
     break;
@@ -343,7 +329,6 @@ ProcessBulkXfrCompleteTx (IN USB_DEVICE_TRANSFER_OUTCOME *Uto)
   return Status;
 }
 
-/* Handle USB events, this will keep looking for events from USB protocol */
 EFI_STATUS HandleUsbEvents (VOID)
 {
   EFI_STATUS Status = EFI_SUCCESS;
@@ -351,37 +336,34 @@ EFI_STATUS HandleUsbEvents (VOID)
   USB_DEVICE_EVENT_DATA Payload;
   UINTN PayloadSize;
 
-  /* Look for Event from Usb device protocol */
   Fbd.UsbDeviceProtocol->HandleEvent (&Msg, &PayloadSize, &Payload);
   if (UsbDeviceEventDeviceStateChange == Msg) {
     if (UsbDeviceStateConnected == Payload.DeviceState) {
       DEBUG ((EFI_D_VERBOSE, "Fastboot Device connected\n"));
-      /* Queue receive buffer */
+
       Status = Fbd.UsbDeviceProtocol->Send (0x1, 511, Fbd.gRxBuffer);
     }
     if (UsbDeviceStateDisconnected == Payload.DeviceState) {
       DEBUG ((EFI_D_VERBOSE, "Fastboot Device disconnected\n"));
     }
   } else if (UsbDeviceEventTransferNotification == Msg) {
-    /* Check if the transfer notification is on the Bulk EP and process it*/
+
     if (1 == USB_INDEX_TO_EP (Payload.TransferOutcome.EndpointIndex)) {
-      /* If the direction is from host to device then process RX */
+
       if (USB_ENDPOINT_DIRECTION_OUT ==
           USB_INDEX_TO_EPDIR (Payload.TransferOutcome.EndpointIndex)) {
 
         Status = ProcessBulkXfrCompleteRx (&Payload.TransferOutcome);
         if (EFI_ERROR (Status)) {
-          /* Should not happen, even if it happens we keep waiting for USB to be
-           * connected */
+
           DEBUG ((EFI_D_ERROR,
                   "Error, should not happen! Check your USB connection"));
         }
       } else {
-        /* Else the direction is from device to host,  process TX */
+
         Status = ProcessBulkXfrCompleteTx (&Payload.TransferOutcome);
         if (EFI_ERROR (Status)) {
-          /* Should not happen, even if it happens we keep waiting for USB to be
-           * connected */
+
           DEBUG ((EFI_D_ERROR,
                   "Error, should not happen! Check your USB connection"));
         }
@@ -391,25 +373,15 @@ EFI_STATUS HandleUsbEvents (VOID)
   return Status;
 }
 
-/* Initialize and start fastboot */
-/*
- * On-device fastboot mode screen.
- *
- * While fastboot waits for a USB host it also offers two on-device actions -
- * power off and restart - driven by the same volume/power keys as the boot
- * menu. The USB event loop polls the console between transfers, so a host
- * connecting and issuing commands is unaffected.
- */
 VOID RebootDevice (UINT8 RebootReason);
 VOID ShutdownDevice (VOID);
 
-/* Reboot reason values, mirroring ShutdownServices.h's RebootReasonType. The
- * header is deliberately not pulled in here just for these constants. */
 #define NORMAL_MODE  0x0
 
-#define FB_ACTION_ROWS  2
+#define FB_ACTION_ROWS  3
 
 STATIC CONST CHAR16 *mFbActionRow[FB_ACTION_ROWS] = {
+  L"Back",
   L"Power Off",
   L"Restart",
 };
@@ -417,6 +389,7 @@ STATIC UINTN mFbActionCursor = 0;
 
 typedef enum {
   FbActionNone = 0,
+  FbActionBack,
   FbActionPowerOff,
   FbActionRestart
 } FB_ACTION;
@@ -443,11 +416,6 @@ FastbootShowActionScreen (IN CONST CHAR16 *Text)
   AtUiShowMessage (Text);
 }
 
-/*
- * Non-blocking console poll. Returns the action to take, or FbActionNone when
- * no key is pending. Volume up/down move the highlight (and redraw); anything
- * else counts as confirm, matching how the boot menu treats the power key.
- */
 STATIC
 FB_ACTION
 FastbootPollActionKey (VOID)
@@ -479,18 +447,18 @@ FastbootPollActionKey (VOID)
     return FbActionNone;
   }
 
-  return (mFbActionCursor == 0) ? FbActionPowerOff : FbActionRestart;
+  return (FB_ACTION)(FbActionBack + mFbActionCursor);
 }
 
 EFI_STATUS FastbootInitialize (VOID)
 {
   EFI_STATUS Status = EFI_SUCCESS;
+  EFI_STATUS ExitStatus = EFI_SUCCESS;
 
   AtUiDisableWatchdogs ();
 
   DEBUG ((EFI_D_INFO, "Fastboot Build Info: %a %a\n", __DATE__, __TIME__));
 
-  /* Start the USB device enumeration */
   Status = FastbootUsbDeviceStart ();
   if (Status != EFI_SUCCESS) {
     DEBUG ((EFI_D_ERROR, "couldnt Start fastboot usb device, exiting"));
@@ -498,18 +466,11 @@ EFI_STATUS FastbootInitialize (VOID)
   }
   StoreRootDeviceType ();
 
-  /*
-   * Draw the on-device fastboot mode screen with the power/restart actions. A
-   * key held while entering fastboot (the power press that confirmed "Enter
-   * Fastboot") is released and drained first, with a brief pause, so it cannot
-   * fire a spurious confirm on the highlighted action row.
-   */
   gBS->Stall (1000000);
   gST->ConIn->Reset (gST->ConIn, FALSE);
   mFbActionCursor = 0;
   FastbootDrawModeScreen ();
 
-  /* Wait for USB events in tight loop */
   while (1) {
     Status = HandleUsbEvents ();
     if (EFI_ERROR (Status) && (Status != EFI_ABORTED)) {
@@ -518,6 +479,14 @@ EFI_STATUS FastbootInitialize (VOID)
     }
 
     switch (FastbootPollActionKey ()) {
+    case FbActionBack:
+      if (FastbootCurrentState () != ExpectCmdState || !FlashComplete ()) {
+        break;
+      }
+      FastbootShowActionScreen (L"Returning to Boot Menu...");
+      ExitStatus = EFI_ABORTED;
+      goto cleanup;
+
     case FbActionPowerOff:
       FastbootShowActionScreen (L"Powering off...");
       ShutdownDevice ();
@@ -538,7 +507,7 @@ EFI_STATUS FastbootInitialize (VOID)
     }
   }
 
-  /* Close the fastboot app and stop USB device */
+cleanup:
   Status = FastbootCmdsUnInit ();
   if (Status != EFI_SUCCESS) {
     DEBUG ((EFI_D_ERROR, "couldnt uninit fastboot\n"));
@@ -546,5 +515,5 @@ EFI_STATUS FastbootInitialize (VOID)
   }
 
   Status = FastbootUsbDeviceStop ();
-  return Status;
+  return EFI_ERROR (Status) ? Status : ExitStatus;
 }

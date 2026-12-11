@@ -64,7 +64,7 @@ found at
 #define ALIGNMENT_MASK_4KB 4096
 #define MAX_NUMBER_OF_LOADED_IMAGES 32
 #define PVMFW_CONFIG_MAX_BLOBS 2
-/* Return True if integer overflow will occur */
+
 #define CHECK_ADD64(a, b) ((MAX_UINT64 - b < a) ? TRUE : FALSE)
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -108,40 +108,34 @@ STATIC struct GetVarPartitionInfo PublishedPartInfo[MAX_NUM_PARTITIONS];
 struct boot_img_hdr_v0 {
   CHAR8 magic[BOOT_MAGIC_SIZE];
 
-  UINT32 kernel_size; /* size in bytes */
-  UINT32 kernel_addr; /* physical load addr */
+  UINT32 kernel_size;
+  UINT32 kernel_addr;
 
-  UINT32 ramdisk_size; /* size in bytes */
-  UINT32 ramdisk_addr; /* physical load addr */
+  UINT32 ramdisk_size;
+  UINT32 ramdisk_addr;
 
-  UINT32 second_size; /* size in bytes */
-  UINT32 second_addr; /* physical load addr */
+  UINT32 second_size;
+  UINT32 second_addr;
 
-  UINT32 tags_addr;  /* physical addr for kernel tags */
-  UINT32 page_size;  /* flash page size we assume */
-  UINT32 header_version; /* version for the boot image header */
-  UINT32 os_version; /* version << 11 | patch_level */
+  UINT32 tags_addr;
+  UINT32 page_size;
+  UINT32 header_version;
+  UINT32 os_version;
 
-  UINT8 name[BOOT_NAME_SIZE]; /* asciiz product name */
+  UINT8 name[BOOT_NAME_SIZE];
 
   UINT8 cmdline[BOOT_ARGS_SIZE];
 
-  UINT32 id[8]; /* timestamp / checksum / sha1 / etc */
+  UINT32 id[8];
 
-  /* Supplemental command line data; kept here to maintain
-   * binary compatibility with older versions of mkbootimg
-   */
   UINT8 extra_cmdline[BOOT_EXTRA_ARGS_SIZE];
 } __attribute__((packed));
 
-/*
- * It is expected that callers would explicitly specify which version of the
- * boot image header they need to use.
- */
 typedef struct boot_img_hdr_v0 boot_img_hdr;
 
 STATIC FASTBOOT_VAR *Varlist;
 STATIC BOOLEAN Finished = FALSE;
+STATIC EFI_EVENT mFatalSendErrorEvent;
 STATIC CHAR8 FullProduct[MAX_RSP_SIZE];
 STATIC CHAR8 StrVariant[MAX_RSP_SIZE];
 STATIC CHAR8 StrSocVersion[MAX_RSP_SIZE];
@@ -151,21 +145,20 @@ STATIC CHAR8 MaxBufferSizeStr[MAX_RSP_SIZE];
 STATIC CHAR8 PartitionCountStr[MAX_RSP_SIZE];
 STATIC CHAR8 CurrentSlotStr[2];
 
-
 #define MAX_DISPLAY_PANEL_OVERRIDE 256
 #define MAX_GPU_CONFIG_OVERRIDE 256
 
 extern struct PartitionEntry PtnEntries[MAX_NUM_PARTITIONS];
 
 STATIC ANDROID_FASTBOOT_STATE mState = ExpectCmdState;
-/* When in ExpectDataState, the number of bytes of data to expect: */
+
 STATIC UINT64 mNumDataBytes;
 STATIC UINT64 mFlashNumDataBytes;
-/* .. and the number of bytes so far received this data phase */
+
 STATIC UINT64 mBytesReceivedSoFar;
-/*  and the buffer to save data into */
+
 STATIC UINT8 *mDataBuffer = NULL;
-/*  and the offset for usb to save data into */
+
 STATIC UINT8 *mFlashDataBuffer = NULL;
 STATIC UINT8 *mUsbDataBuffer = NULL;
 
@@ -248,9 +241,6 @@ BOOLEAN IsDisableParallelDownloadFlash (VOID)
 }
 #endif
 
-/* Clean up memory for the getvar and cmdlist variables
- * during exit.
- */
 STATIC EFI_STATUS FastbootUnInit (VOID)
 {
   FASTBOOT_VAR *Var;
@@ -270,9 +260,6 @@ STATIC EFI_STATUS FastbootUnInit (VOID)
   return EFI_SUCCESS;
 }
 
-/* Publish a variable readable by the built-in getvar command
- * These Variables must not be temporary, shallow copies are used.
- */
 STATIC VOID
 FastbootPublishVar (IN CONST CHAR8 *Name, IN CONST CHAR8 *Value)
 {
@@ -290,9 +277,6 @@ FastbootPublishVar (IN CONST CHAR8 *Name, IN CONST CHAR8 *Value)
   }
 }
 
-/* Returns the Remaining amount of bytes expected
- * This lets us bypass ZLT issues
- */
 UINTN GetXfrSize (VOID)
 {
   UINTN BytesLeft = mNumDataBytes - mBytesReceivedSoFar;
@@ -302,7 +286,6 @@ UINTN GetXfrSize (VOID)
   return USB_BUFFER_SIZE;
 }
 
-/* Acknowlege to host, INFO, OKAY and FAILURE */
 STATIC VOID
 FastbootAck (IN CONST CHAR8 *code, CONST CHAR8 *Reason)
 {
@@ -343,12 +326,10 @@ VOID PartitionDump (VOID)
   EFI_PARTITION_ENTRY *PartEntry;
   UINT16 i;
   UINT32 j;
-  /* By default the LunStart and LunEnd would point to '0' and max value */
+
   UINT32 LunStart = 0;
   UINT32 LunEnd = GetMaxLuns ();
 
-  /* If Lun is set in the Handle flash command then find the block io for that
-   * lun */
   if (LunSet) {
     LunStart = Lun;
     LunEnd = Lun + 1;
@@ -428,7 +409,7 @@ PartitionGetInfo (IN CHAR16 *PartitionName,
 VOID RebootDevice (UINT8 RebootReason);
 
 #ifdef ENABLE_UPDATE_PARTITIONS_CMDS
-/* Helper function to write data to disk */
+
 STATIC EFI_STATUS
 WriteToDisk (IN EFI_BLOCK_IO_PROTOCOL *BlockIo,
              IN EFI_HANDLE *Handle,
@@ -475,7 +456,6 @@ HandleChunkTypeRaw (sparse_header_t *sparse_header,
     return EFI_INVALID_PARAMETER;
   }
 
-  /* Data is validated, now write to the disk */
   SparseImgData->WrittenBlockCount =
     SparseImgData->TotalBlocks * SparseImgData->BlockCountFactor;
   Status = WriteToDisk (SparseImgData->BlockIo, SparseImgData->Handle,
@@ -554,7 +534,7 @@ HandleChunkTypeFill (sparse_header_t *sparse_header,
   }
 
   for (Temp = 0; Temp < chunk_header->chunk_sz; Temp++) {
-    /* Make sure the data does not exceed the partition size */
+
     if ((UINT64)SparseImgData->TotalBlocks *
          (UINT64)sparse_header->blk_sz +
          sparse_header->blk_sz >
@@ -653,7 +633,6 @@ ValidateChunkDataAndFlash (sparse_header_t *sparse_header,
 
       SparseImgData->TotalBlocks += chunk_header->chunk_sz;
 
-
       if (CHECK_ADD64 ((UINT64)*Image, SparseImgData->ChunkDataSz)) {
         DEBUG ((EFI_D_ERROR,
                 "Integer overflow while adding Image and chunk data sz\n"));
@@ -676,7 +655,6 @@ ValidateChunkDataAndFlash (sparse_header_t *sparse_header,
   return EFI_SUCCESS;
 }
 
-/* Handle Sparse Image Flashing */
 STATIC
 EFI_STATUS
 HandleSparseImgFlash (IN CHAR16 *PartitionName,
@@ -696,7 +674,7 @@ HandleSparseImgFlash (IN CHAR16 *PartitionName,
   }
 
   SparseImgData.ImageEnd = (UINT64)Image + sz;
-  /* Caller to ensure that the partition is present in the Partition Table*/
+
   Status = PartitionGetInfo (PartitionName,
                              &(SparseImgData.BlockIo),
                              &(SparseImgData.Handle));
@@ -711,7 +689,7 @@ HandleSparseImgFlash (IN CHAR16 *PartitionName,
     DEBUG ((EFI_D_ERROR, "EFI handle for %a is corrupted\n", PartitionName));
     return EFI_VOLUME_CORRUPTED;
   }
-  // Check image will fit on device
+
   SparseImgData.PartitionSize = GetPartitionSize (SparseImgData.BlockIo);
   if (!SparseImgData.PartitionSize) {
     return EFI_BAD_BUFFER_SIZE;
@@ -762,7 +740,6 @@ HandleSparseImgFlash (IN CHAR16 *PartitionName,
   DEBUG ((EFI_D_VERBOSE, "total_blks: %d\n", sparse_header->total_blks));
   DEBUG ((EFI_D_VERBOSE, "total_chunks: %d\n", sparse_header->total_chunks));
 
-  /* Start processing the chunks */
   for (SparseImgData.Chunk = 0;
        SparseImgData.Chunk < sparse_header->total_chunks;
        SparseImgData.Chunk++) {
@@ -773,7 +750,6 @@ HandleSparseImgFlash (IN CHAR16 *PartitionName,
       return EFI_VOLUME_FULL;
     }
 
-    /* Read and skip over chunk header */
     chunk_header = (chunk_header_t *)Image;
 
     if (CHECK_ADD64 ((UINT64)Image, sizeof (chunk_header_t))) {
@@ -801,9 +777,7 @@ HandleSparseImgFlash (IN CHAR16 *PartitionName,
 
     SparseImgData.ChunkDataSz = (UINT64)sparse_header->blk_sz *
                                  chunk_header->chunk_sz;
-    /* Make sure that chunk size calculate from sparse image does not exceed the
-     * partition size
-     */
+
     if ((UINT64)SparseImgData.TotalBlocks *
         (UINT64)sparse_header->blk_sz +
         SparseImgData.ChunkDataSz >
@@ -837,7 +811,7 @@ HandleSparseImgFlash (IN CHAR16 *PartitionName,
 }
 
 #ifdef NAND_UBI_VOLUME_FLASHING_ENABLED
-/* UBI Volume flashing */
+
 STATIC
 EFI_STATUS
 HandleUbiVolFlash (
@@ -871,7 +845,6 @@ HandleUbiVolFlash (
     return Status;
   }
 
-  /* Note: sparse image is not supported for ubi volume flashing */
   Status = Ubi->UbiFlasherWrite (UbiFlasherHandle, 1, Image, Size);
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "Failed to write UBI volume\n"));
@@ -887,7 +860,6 @@ HandleUbiVolFlash (
 }
 #endif
 
-/* Raw Image flashing */
 STATIC
 EFI_STATUS
 HandleRawImgFlash (IN CHAR16 *PartitionName,
@@ -919,7 +891,6 @@ HandleRawImgFlash (IN CHAR16 *PartitionName,
     return EFI_VOLUME_CORRUPTED;
   }
 
-  /* Check image will fit on device */
   PartitionSize = GetPartitionSize (BlockIo);
   if (PartitionSize < Size ||
       !PartitionSize) {
@@ -938,7 +909,6 @@ HandleRawImgFlash (IN CHAR16 *PartitionName,
   return Status;
 }
 
-/* UBI Image flashing */
 STATIC
 EFI_STATUS
 HandleUbiImgFlash (
@@ -963,7 +933,6 @@ HandleUbiImgFlash (
     return Status;
   }
 
-  /* Check if Image fits into partition */
   PartitionSize = GetPartitionSize (BlockIo);
   if (Size > PartitionSize ||
     !PartitionSize) {
@@ -989,7 +958,6 @@ HandleUbiImgFlash (
     return Status;
   }
 
-  /* UBI_NUM_IMAGES can replace with number of sparse images being flashed. */
   Status = Ubi->UbiFlasherWrite (UbiFlasherHandle, UBI_NUM_IMAGES, Image, Size);
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "Unable to open UBI Protocol.\n"));
@@ -1005,7 +973,6 @@ HandleUbiImgFlash (
   return Status;
 }
 
-/* Meta Image flashing */
 STATIC
 EFI_STATUS
 HandleMetaImgFlash (IN CHAR16 *PartitionName,
@@ -1102,7 +1069,6 @@ HandleMetaImgFlash (IN CHAR16 *PartitionName,
   return Status;
 }
 
-/* Erase partition */
 STATIC EFI_STATUS
 FastbootErasePartition (IN CHAR16 *PartitionName)
 {
@@ -1185,7 +1151,6 @@ EFI_STATUS CreateSparseImgFlashThread (IN FlashInfo* ThreadFlashInfo)
 
 #endif
 
-/* Handle Download Command */
 STATIC VOID
 CmdDownload (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 {
@@ -1195,18 +1160,12 @@ CmdDownload (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   CHAR16 OutputString[FASTBOOT_STRING_MAX_LENGTH];
   CHAR8 *NumBytesString = (CHAR8 *)arg;
 
-  /* Argument is 8-character ASCII string hex representation of number of
-   * bytes that will be sent in the data phase.Response is "DATA" + that same
-   * 8-character string.
-   */
-
   if (AsciiStrLen (NumBytesString) > ASCII_HEX_STRING_MAX_LENGTH ) {
     DEBUG ((EFI_D_ERROR, "ERROR: Invalid argument size\n"));
     FastbootFail (" Invalid argument size");
     return;
   }
 
-  // Parse out number of data bytes to expect
   mNumDataBytes = AsciiStrHexToUint64 (NumBytesString);
   if (mNumDataBytes == 0) {
     DEBUG (
@@ -1226,9 +1185,6 @@ CmdDownload (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   UnicodeSPrint (OutputString, sizeof (OutputString),
                  (CONST CHAR16 *)L"Downloading %d bytes\r\n", mNumDataBytes);
 
-  /* NumBytesString is a 8 bit string, InitStrLen is 4, and the AsciiStrnCpyS()
-   * require "DestMax > SourceLen", so init length of Response as 13.
-   */
   AsciiStrnCpyS (Response + InitStrLen, sizeof (Response) - InitStrLen,
                  NumBytesString, AsciiStrLen (NumBytesString));
 
@@ -1252,7 +1208,6 @@ STATIC VOID WaitForTransferComplete (VOID)
   USB_DEVICE_EVENT_DATA Payload;
   UINTN PayloadSize;
 
-  /* Wait for the transfer to complete */
   while (1) {
     GetFastbootDeviceData ()->UsbDeviceProtocol->HandleEvent (&Msg,
             &PayloadSize, &Payload);
@@ -1287,14 +1242,6 @@ FetchParseHex (IN CONST CHAR8 *Token, OUT UINT64 *Value)
   return EFI_SUCCESS;
 }
 
-/* fetch:<partition>[:<offset>[:<size>]]
- *
- * Reads [offset, offset + size) from the named partition and streams it back
- * to the host. offset and size are hex; when omitted offset defaults to 0 and
- * size to the rest of the partition. This is read-only - nothing on the device
- * is modified. The host upload phase (DATA + payload + OKAY) mirrors the
- * synchronous send used by CmdGetVarAll.
- */
 STATIC VOID
 CmdFetch (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 {
@@ -1318,8 +1265,6 @@ CmdFetch (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   VOID *TxBuffer;
   BOOLEAN SizeGiven = FALSE;
 
-  /* A flash queued by parallel download may still be running; finish it so the
-   * data we read back is consistent, and clear any LUN filter left by flash. */
   WaitForFlashFinished ();
   LunSet = FALSE;
 
@@ -1330,8 +1275,6 @@ CmdFetch (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   }
   AsciiStrnCpyS (FetchArg, sizeof (FetchArg), arg, AsciiStrLen (arg));
 
-  /* Split "partition[:offset[:size]]". Qualcomm partition names never contain
-   * ':', so a left-to-right split is unambiguous. */
   OffsetStr = AsciiStrStr (FetchArg, ":");
   if (OffsetStr != NULL) {
     *OffsetStr++ = '\0';
@@ -1387,8 +1330,7 @@ CmdFetch (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
     FastbootFail ("Fetch range exceeds partition");
     return;
   }
-  /* The DATA phase carries an 8-digit (32-bit) length, so a single fetch can
-   * return at most MAX_UINT32 bytes; larger reads must be split by offset. */
+
   if (RequestSize > MaxDataBufferSize) {
     DEBUG ((EFI_D_ERROR,
             "ERROR: Data size (%d) is more than max fetch size (%d)\n",
@@ -1397,7 +1339,6 @@ CmdFetch (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
     return;
   }
 
-  /* Largest block-aligned read that fits the transmit buffer. */
   MaxChunk = USB_BUFFER_SIZE - (USB_BUFFER_SIZE % BlockSize);
 
   TxBuffer = GetFastbootDeviceData ()->gTxBuffer;
@@ -1413,8 +1354,7 @@ CmdFetch (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   CurrentOffset = ByteOffset;
   RemainingBytes = RequestSize;
   while (RemainingBytes) {
-    /* Read the block-aligned window covering the next slice into TxBuffer,
-     * then send only the requested bytes starting at the in-block offset. */
+
     BlockOffset = CurrentOffset % BlockSize;
     SendBytes = RemainingBytes;
     if (SendBytes > MaxChunk - BlockOffset)
@@ -1446,7 +1386,7 @@ CmdFetch (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 
   FastbootOkay ("");
 }
-/*  Function needed for event notification callback */
+
 STATIC VOID
 BlockIoCallback (IN EFI_EVENT Event, IN VOID *Context)
 {
@@ -1554,8 +1494,6 @@ ReenumeratePartTable (VOID)
   return Status;
 }
 
-
-/* Handle Flash Command */
 STATIC VOID
 CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 {
@@ -1568,7 +1506,7 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   LunSet = FALSE;
   UINT32 UfsBootLun = 0;
   CHAR8 BootDeviceType[BOOT_DEV_NAME_SIZE_MAX];
-  /* For partition info */
+
   EFI_BLOCK_IO_PROTOCOL *BlockIo = NULL;
   EFI_HANDLE *Handle = NULL;
   CHAR8 FlashResultStr[MAX_RSP_SIZE] = "";
@@ -1577,7 +1515,7 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 
   ExchangeFlashAndUsbDataBuf ();
   if (mFlashDataBuffer == NULL) {
-    // Doesn't look like we were sent any data
+
     FastbootFail ("No data to flash");
     return;
   }
@@ -1588,10 +1526,6 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   }
   AsciiStrToUnicodeStr (arg, PartitionName);
 
- 
-  /* Handle virtual partition avb_custom_key */
-
-  /* Find the lun number from input string */
   Token = StrStr (PartitionName, L":");
 
   if (Token) {
@@ -1626,10 +1560,10 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
       goto out;
     }
     if (!AsciiStrnCmp (BootDeviceType, "UFS", AsciiStrLen ("UFS"))) {
-      UfsGetSetBootLun (&UfsBootLun, TRUE); /* True = Get */
+      UfsGetSetBootLun (&UfsBootLun, TRUE);
       if (UfsBootLun != 0x1) {
         UfsBootLun = 0x1;
-        UfsGetSetBootLun (&UfsBootLun, FALSE); /* False = Set */
+        UfsGetSetBootLun (&UfsBootLun, FALSE);
       }
     } else if (!AsciiStrnCmp (BootDeviceType, "EMMC", AsciiStrLen ("EMMC")) ||
                !AsciiStrnCmp (BootDeviceType, "NVME", AsciiStrLen ("NVME"))) {
@@ -1656,7 +1590,7 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
       Status = UpdatePartitionTable (mFlashDataBuffer, mFlashNumDataBytes,
                         Lun, Ptable);
     }
-    /* Signal the Block IO to update and reenumerate the parition table */
+
     if (Status == EFI_SUCCESS)  {
       Status = ReenumeratePartTable ();
       if (Status == EFI_SUCCESS) {
@@ -1672,7 +1606,6 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   meta_header = (meta_header_t *)mFlashDataBuffer;
   UbiHeader = (UbiHeader_t *)mFlashDataBuffer;
 
-  /* Send okay for next data sending */
   if (sparse_header->magic == SPARSE_HEADER_MAGIC) {
     Status = PartitionGetInfo (PartitionName, &BlockIo, &Handle);
     if (EFI_ERROR (Status)) {
@@ -1748,11 +1681,6 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
                                      mFlashDataBuffer, mFlashNumDataBytes);
   }
 
-  /*
-   * For Non-sparse image: Check flash result and update the result
-   * Also, Handle if there is Failure in handling USB events especially for
-   * sparse images.
-   */
   if ((sparse_header->magic != SPARSE_HEADER_MAGIC) ||
         (PartitionSize < MaxDataBufferSize) ||
         ((PartitionSize > MaxDataBufferSize) &&
@@ -1770,7 +1698,6 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
       DEBUG ((EFI_D_ERROR, "%a\n", FlashResultStr));
       FastbootFail (FlashResultStr);
 
-      /* Reset the Flash Result for next flash command */
       FlashResult = EFI_SUCCESS;
       goto out;
     } else {
@@ -1797,7 +1724,6 @@ CmdErase (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   }
   AsciiStrToUnicodeStr (arg, PartitionName);
 
-  // Build output string
   UnicodeSPrint (OutputString, sizeof (OutputString),
                  L"Erasing partition %s\r\n", PartitionName);
   Status = FastbootErasePartition (PartitionName);
@@ -1815,7 +1741,6 @@ FlashCompleteHandler (IN EFI_EVENT Event, IN VOID *Context)
 {
   EFI_STATUS Status = EFI_SUCCESS;
 
-  /* Wait for flash completely before sending okay */
   if (!IsFlashComplete) {
     Status = gBS->SetTimer (Event, TimerRelative, 100000);
     if (EFI_ERROR (Status)) {
@@ -1831,10 +1756,6 @@ Out:
   Event = NULL;
 }
 
-/* Parallel usb sending data and device writing data
- * It's need to delay to send okay until flashing finished for
- * next command.
- */
 STATIC EFI_STATUS FastbootOkayDelay (VOID)
 {
   EFI_STATUS Status = EFI_SUCCESS;
@@ -1864,22 +1785,16 @@ AcceptData (IN UINT64 Size, IN VOID *Data)
   UINT32 PageSize = 0;
   UINT32 RoundSize = 0;
 
-  /* Protocol doesn't say anything about sending extra data so just ignore it.*/
   if (Size > RemainingBytes) {
     Size = RemainingBytes;
   }
 
   mBytesReceivedSoFar += Size;
 
-  /* Either queue the max transfer size 1 MB or only queue the remaining
-   * amount of data left to avoid zlt issues
-   */
   if (mBytesReceivedSoFar == mNumDataBytes) {
-    /* Download Finished */
+
     DEBUG ((EFI_D_INFO, "Download Finished\n"));
-    /* Zero initialized the surplus data buffer. It's risky to access the data
-     * buffer which it's not zero initialized, its content might leak
-     */
+
     GetPageSize (&PageSize);
     RoundSize = ROUND_TO_PAGE (mNumDataBytes, PageSize - 1);
     if (RoundSize < MaxDataBufferSize) {
@@ -1892,9 +1807,9 @@ AcceptData (IN UINT64 Size, IN VOID *Data)
       KernIntf->Lock->ReleaseLock (LockDownload);
       FastbootOkay ("");
     } else {
-      /* Stop usb timer after data transfer completed */
+
       StopUsbTimer ();
-      /* Postpone Fastboot Okay until flash completed */
+
       FastbootOkayDelay ();
     }
   } else {
@@ -1904,8 +1819,6 @@ AcceptData (IN UINT64 Size, IN VOID *Data)
   }
 }
 
-/* Called based on the event received from USB device protocol:
- */
 VOID
 DataReady (IN UINT64 Size, IN VOID *Data)
 {
@@ -1927,7 +1840,6 @@ FatalErrorNotify (IN EFI_EVENT Event, IN VOID *Context)
   Finished = TRUE;
 }
 
-/* Fatal error during fastboot */
 BOOLEAN FastbootFatal (VOID)
 {
   return Finished;
@@ -1963,7 +1875,7 @@ ReadFromPartitionOffset (EFI_GUID *Ptype, VOID **Msg,
       return EFI_NO_MEDIA;
 
     if (MaxHandles != 1) {
-      // Unable to deterministically load from single partition
+
       DEBUG ((EFI_D_INFO, "%s: multiple partitions found.\r\n", __func__));
       return EFI_LOAD_ERROR;
     }
@@ -2011,14 +1923,17 @@ ReadFromPartition (EFI_GUID *Ptype, VOID **Msg, UINT32 Size)
   return (ReadFromPartitionOffset (Ptype, Msg, Size, 0));
 }
 
-/* This function must be called to deallocate the USB buffers, as well
- * as the main Fastboot Buffer. Also Frees Variable data Structure
- */
 EFI_STATUS
 FastbootCmdsUnInit (VOID)
 {
   EFI_STATUS Status;
 
+  WaitForFlashFinished ();
+  StopUsbTimer ();
+  Status = GetFastbootDeviceData ()->UsbDeviceProtocol->Stop ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
   if (mDataBuffer) {
     Status = GetFastbootDeviceData ()->UsbDeviceProtocol->FreeTransferBuffer (
         (VOID *)mDataBuffer);
@@ -2026,15 +1941,25 @@ FastbootCmdsUnInit (VOID)
       DEBUG ((EFI_D_ERROR, "Failed to free up fastboot buffer\n"));
       return Status;
     }
+    mDataBuffer = NULL;
   }
+  mUsbDataBuffer = NULL;
+  mFlashDataBuffer = NULL;
   FastbootUnInit ();
-  GetFastbootDeviceData ()->UsbDeviceProtocol->Stop ();
+  if (mFatalSendErrorEvent != NULL) {
+    gBS->CloseEvent (mFatalSendErrorEvent);
+    mFatalSendErrorEvent = NULL;
+  }
+  if (IsMultiThreadSupported) {
+    KernIntf->Lock->DestroyLock (LockDownload);
+    KernIntf->Lock->DestroyLock (LockFlash);
+    LockDownload = NULL;
+    LockFlash = NULL;
+    IsMultiThreadSupported = FALSE;
+  }
   return EFI_SUCCESS;
 }
 
-/* This function must be called to check maximum allocatable chunk for
- * Fastboot Buffer.
- */
 STATIC VOID
 GetMaxAllocatableMemory (
   OUT UINT64 *FreeSize
@@ -2053,27 +1978,14 @@ GetMaxAllocatableMemory (
   MemMap     = NULL;
   *FreeSize = 0;
 
-  // Get size of current memory map.
   Status = gBS->GetMemoryMap (&MemMapSize, MemMap, &MapKey,
                               &DescriptorSize, &DescriptorVersion);
-  /*
-    If the MemoryMap buffer is too small, the EFI_BUFFER_TOO_SMALL error
-    code is returned and the MemoryMapSize value contains the size of
-    the buffer needed to contain the current memory map.
-    The actual size of the buffer allocated for the consequent call
-    to GetMemoryMap() should be bigger then the value returned in
-    MemMapSize, since allocation of the new buffer may
-    potentially increase memory map size.
-  */
+
   if (Status != EFI_BUFFER_TOO_SMALL) {
     DEBUG ((EFI_D_ERROR, "ERROR: Undefined response get memory map\n"));
     return;
   }
 
-  /*
-    Allocate some additional memory as returned by MemMapSize,
-    and query current memory map.
-  */
   if (CHECK_ADD64 (MemMapSize, EFI_PAGE_SIZE)) {
     DEBUG ((EFI_D_ERROR, "ERROR: integer Overflow while adding additional"
                          "memory to MemMapSize"));
@@ -2087,9 +1999,8 @@ GetMaxAllocatableMemory (
     return;
   }
 
-  // Store pointer to be freed later.
   MemMapPtr = MemMap;
-  // Get System MemoryMap
+
   Status = gBS->GetMemoryMap (&MemMapSize, MemMap, &MapKey,
                               &DescriptorSize, &DescriptorVersion);
   if (EFI_ERROR (Status)) {
@@ -2098,7 +2009,6 @@ GetMaxAllocatableMemory (
     return;
   }
 
-  // Find largest free chunk of unallocated memory available.
   for (Index = 0; Index < MemMapSize / DescriptorSize; Index ++) {
     if (MemMap->Type == EfiConventionalMemory &&
           MaxFree < MemMap->NumberOfPages) {
@@ -2113,7 +2023,6 @@ GetMaxAllocatableMemory (
   return;
 }
 
-//Shoud block command until flash finished
 VOID WaitForFlashFinished (VOID)
 {
   if (!IsFlashComplete &&
@@ -2168,7 +2077,6 @@ VOID InitMultiThreadEnv ()
     return;
   }
 
-  //init MultiThreadEnv succeeded, use multi thread to flash
   IsMultiThreadSupported = TRUE;
 
   DEBUG ((EFI_D_VERBOSE,
@@ -2187,9 +2095,9 @@ STATIC VOID GetBufferSize (UINT64 *MaxBufferSize, UINT64 *MinBufferSize)
   }
 
   if (DdrSize <= DDR_512MB) {
-    /* 35MB */
+
     *MaxBufferSize = 36700160;
-    /* 16MB */
+
     *MinBufferSize = 16777216;
   }
 }
@@ -2198,7 +2106,6 @@ EFI_STATUS
 FastbootCmdsInit (VOID)
 {
   EFI_STATUS Status;
-  EFI_EVENT mFatalSendErrorEvent;
   CHAR8 *FastBootBuffer;
   UINT64 MaxBufferSize = MAX_BUFFER_SIZE;
   UINT64 MinBufferSize = MIN_BUFFER_SIZE;
@@ -2206,17 +2113,24 @@ FastbootCmdsInit (VOID)
   mDataBuffer = NULL;
   mUsbDataBuffer = NULL;
   mFlashDataBuffer = NULL;
+  Finished = FALSE;
+  mState = ExpectCmdState;
+  mBytesReceivedSoFar = 0;
+  IsFlashComplete = TRUE;
+  FlashSplitNeeded = FALSE;
+  UsbTimerStarted = FALSE;
+  FlashResult = EFI_SUCCESS;
+  Lun = NO_LUN;
+  LunSet = FALSE;
 
   DEBUG ((EFI_D_INFO, "Fastboot: Initializing...\n"));
 
-  /* Disable watchdog */
   Status = gBS->SetWatchdogTimer (0, 0x10000, 0, NULL);
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "Fastboot: Couldn't disable watchdog timer: %r\n",
             Status));
   }
 
-  /* Create event to pass to FASTBOOT_PROTOCOL.Send, signalling a fatal error */
   Status = gBS->CreateEvent (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, FatalErrorNotify,
                              NULL, &mFatalSendErrorEvent);
   if (EFI_ERROR (Status)) {
@@ -2231,10 +2145,8 @@ FastbootCmdsInit (VOID)
   }
   UpdatePartitionEntries ();
 
-  /* Get the Max/Min download size for low memory */
   GetBufferSize (&MaxBufferSize, &MinBufferSize);
 
-  /* Allocate buffer used to store images passed by the download command */
   GetMaxAllocatableMemory (&MaxUSBBufferSize);
   if (!MaxUSBBufferSize) {
     DEBUG ((EFI_D_ERROR, "Failed to get free memory for fastboot buffer\n"));
@@ -2242,7 +2154,7 @@ FastbootCmdsInit (VOID)
   }
 
   do {
-    // Try allocating 3/4th of free memory available.
+
     MaxUSBBufferSize = EFI_FREE_MEM_DIVISOR (MaxUSBBufferSize);
     MaxUSBBufferSize = LOCAL_ROUND_TO_PAGE (MaxUSBBufferSize, EFI_PAGE_SIZE);
     if (MaxUSBBufferSize < MinBufferSize) {
@@ -2251,8 +2163,6 @@ FastbootCmdsInit (VOID)
       return EFI_OUT_OF_RESOURCES;
     }
 
-    /* If available buffer on target is more than max buffer size,
-       we limit this to max buffer buffer size we support */
     if (MaxUSBBufferSize > MaxBufferSize) {
       MaxUSBBufferSize = MaxBufferSize;
     }
@@ -2268,7 +2178,6 @@ FastbootCmdsInit (VOID)
     return Status;
   }
 
-  /* Clear allocated buffer */
   gBS->SetMem ((VOID *)FastBootBuffer, MaxUSBBufferSize , 0x0);
   MaxDataBufferSize = (CheckRootDeviceType () == NAND) ?
                               MaxUSBBufferSize : MaxUSBBufferSize / 2;
@@ -2284,11 +2193,7 @@ FastbootCmdsInit (VOID)
   return EFI_SUCCESS;
 }
 typedef enum {
-  /* 0 - 31 Cold reset: Common defined features
-   * 32 - 63 Cold Reset: OEM specific reasons
-   * 64 - 254 - Reserved
-   * 255 - Emergency download
-   */
+
   NORMAL_MODE = 0x0,
   RECOVERY_MODE = 0x1,
   FASTBOOT_MODE = 0x2,
@@ -2304,7 +2209,7 @@ typedef enum {
   OEM_RESET_MAX = 0x3f,
   EMERGENCY_DLOAD = 0xFF,
 } RebootReasonType;
-/* See header for documentation */
+
 VOID
 FastbootRegister (IN CONST CHAR8 *prefix,
                   IN VOID (*handle) (CONST CHAR8 *arg, VOID *data, UINT32 sz))
@@ -2332,7 +2237,6 @@ CmdReboot (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 
   RebootDevice (NORMAL_MODE);
 
-  // Shouldn't get here
   FastbootFail ("Failed to reboot");
 }
 
@@ -2350,7 +2254,7 @@ STATIC VOID CmdGetVarAll (VOID)
     AsciiStrnCatS (GetVarAll, sizeof (GetVarAll), ":", AsciiStrLen (":"));
     AsciiStrnCatS (GetVarAll, sizeof (GetVarAll), Var->value, MAX_RSP_SIZE);
     FastbootInfo (GetVarAll);
-    /* Wait for the transfer to complete */
+
     WaitForTransferComplete ();
     ZeroMem (GetVarAll, sizeof (GetVarAll));
   }
@@ -2409,7 +2313,7 @@ IsEfiInBootImg (boot_img_hdr *Hdr, UINT32 Size, VOID **EfiData, UINT32 *EfiSize)
   }
 
   if (Hdr->header_version > 2) {
-    /* v3/v4 header 的 kernel 紧跟在 header 后面，page_size 固定 4096 */
+
     PageSize = 4096;
   } else {
     PageSize = Hdr->page_size;
@@ -2425,7 +2329,6 @@ IsEfiInBootImg (boot_img_hdr *Hdr, UINT32 Size, VOID **EfiData, UINT32 *EfiSize)
 
   Kernel = (UINT8 *)Hdr + PageSize;
 
-  /* PE/COFF: 'M'=0x4D, 'Z'=0x5A */
   if (Kernel[0] == 0x4D && Kernel[1] == 0x5A) {
     *EfiData = Kernel;
     *EfiSize = Hdr->kernel_size;
@@ -2461,16 +2364,13 @@ BootEfiImage (VOID *Data, UINT32 Size)
   return Status;
 }
 
-
 STATIC VOID
 CmdBoot (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
 {
   boot_img_hdr *hdr = Data;
     VOID            *EfiData = NULL;
   UINT32           EfiSize = 0;
-  /* ============================================
-   * 新增：检测并处理 EFI 可执行文件
-   * ============================================ */
+
   if (IsEfiInBootImg (hdr, Size, &EfiData, &EfiSize)) {
     DEBUG ((EFI_D_INFO, "CmdBoot: EFI image in boot.img, size=%u\n", EfiSize));
 
@@ -2546,7 +2446,7 @@ AcceptCmd (IN UINT64 Size, IN CHAR8 *Data)
   DEBUG ((EFI_D_INFO, "Handling Cmd: %a\n", Data));
 
   if (!IsDisableParallelDownloadFlash ()) {
-    /* Wait for flash finished before next command */
+
     if (AsciiStrnCmp (Data, "download", AsciiStrLen ("download"))) {
       StopUsbTimer ();
       if (!IsFlashComplete &&
@@ -2558,7 +2458,6 @@ AcceptCmd (IN UINT64 Size, IN CHAR8 *Data)
       }
     }
 
-    /* Check last flash result */
     if (FlashResult != EFI_SUCCESS) {
       AsciiSPrint (FlashResultStr, MAX_RSP_SIZE, "%a : %r",
                  "Error: Last flash failed", FlashResult);
@@ -2590,14 +2489,12 @@ GetPartitionType (IN CHAR16 *PartName, OUT CHAR8 * PartType)
 {
   CHAR8 AsciiPartName[MAX_GET_VAR_NAME_SIZE];
 
-
   if (PartName == NULL ||
       PartType == NULL) {
     DEBUG ((EFI_D_ERROR, "Invalid parameters to GetPartitionType\n"));
     return EFI_INVALID_PARAMETER;
   }
 
-  /* By default copy raw to response */
   AsciiStrnCpyS (PartType, MAX_GET_VAR_NAME_SIZE,
                   RAW_FS_STR, AsciiStrLen (RAW_FS_STR));
   UnicodeStrToAsciiStr (PartName, AsciiPartName);
@@ -2644,24 +2541,20 @@ PublishGetVarPartitionInfo (
   BOOLEAN PublishType;
   BOOLEAN PublishSize;
 
-  /* Clear Published Partition Buffer */
   gBS->SetMem (PublishedPartInfo,
           sizeof (struct GetVarPartitionInfo) * MAX_NUM_PARTITIONS, 0);
 
-  /* Loop will go through each partition entry
-     and publish info for all partitions.*/
   for (PtnLoopCount = 0; PtnLoopCount < NumParts; PtnLoopCount++) {
     PublishType = FALSE;
     PublishSize = FALSE;
     PartitionNameUniCode = PtnEntries[PtnLoopCount].PartEntry.PartitionName;
-    /* Skip Null/last partition */
+
     if (PartitionNameUniCode[0] == '\0') {
       continue;
     }
     UnicodeStrToAsciiStr (PtnEntries[PtnLoopCount].PartEntry.PartitionName,
                           (CHAR8 *)PublishedPartInfo[PtnLoopCount].part_name);
 
-    /* Fill partition size variable and response string */
     AsciiStrnCpyS (PublishedPartInfo[PtnLoopCount].getvar_size_str,
                       MAX_GET_VAR_NAME_SIZE, "partition-size:",
                       AsciiStrLen ("partition-size:"));
@@ -2679,7 +2572,6 @@ PublishGetVarPartitionInfo (
       }
     }
 
-    /* Fill partition type variable and response string */
     AsciiStrnCpyS (PublishedPartInfo[PtnLoopCount].getvar_type_str,
                     MAX_GET_VAR_NAME_SIZE, "partition-type:",
                     AsciiStrLen ("partition-type:"));
@@ -2718,10 +2610,6 @@ PublishGetVarPartitionInfo (
   return RetStatus;
 }
 
-/* Registers all Stock commands, Publishes all stock variables
- * and partitiion sizes. base and size are the respective parameters
- * to the Fastboot Buffer used to store the downloaded image for flashing
- */
 STATIC EFI_STATUS
 FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
 {
@@ -2738,25 +2626,19 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
   mFlashDataBuffer = (CheckRootDeviceType () == NAND) ?
                            Base : (VOID *)((UINT8 *)Base + Size);
 
-  /* Find all Software Partitions in the User Partition */
   UINT32 i;
   UINT32 BlkSize = 0;
 
   struct FastbootCmdDesc cmd_list[] = {
-      /* By Default enable list is empty */
+
       {"", NULL},
-/*CAUTION(High): Enabling these commands will allow changing the partitions
- *like system,userdata,cachec etc...
- */
+
 #ifdef ENABLE_UPDATE_PARTITIONS_CMDS
       {"flash:", CmdFlash},
       {"erase:", CmdErase},
       {"fetch:", CmdFetch},
 #endif
-/*
- *CAUTION(CRITICAL): Enabling this command will allow boot with different
- *bootimage.
- */
+
 #ifdef ENABLE_BOOT_CMD
       {"boot", CmdBoot},
 #endif
@@ -2765,8 +2647,6 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
       {"download:", CmdDownload},
   };
 
-  /* Register the commands only for non-user builds */
-  /* Publish getvar variables */
   AsciiSPrint (MaxBufferSizeStr,
                   sizeof (MaxBufferSizeStr), "%ld", MaxDataBufferSize);
   FastbootPublishVar ("max-download-size", MaxBufferSizeStr);
@@ -2817,7 +2697,6 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
     FastbootPublishVar ("parallel-download-flash", "yes");
   }
 
-  /* Register handlers for the supported commands*/
   UINT32 FastbootCmdCnt = sizeof (cmd_list) / sizeof (cmd_list[0]);
   for (i = 1; i < FastbootCmdCnt; i++)
     FastbootRegister (cmd_list[i].name, cmd_list[i].cb);
