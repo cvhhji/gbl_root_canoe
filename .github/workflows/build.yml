@@ -46,7 +46,7 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y lld clang llvm uuid-dev liblzma-dev mingw-w64 zip
+        sudo apt-get install -y lld clang llvm uuid-dev liblzma-dev libssl-dev mingw-w64 zip
         python3 -m pip install tree-sitter-language-pack==0.11.0 tree-sitter==0.25.2
 
     - name: Setup Variables
@@ -71,6 +71,21 @@ jobs:
         make tools_vbmetafixer_linux
         make tools_vbmetafixer_windows
         make tools_vbmetafixer_android
+
+    - name: Build application components
+      run: |
+        make -C submodules/uefi securefastboot
+        make -C submodules/hawi_image build_android
+        make tools_fastboot_auth
+        python3 tools/app_payload/export_payload.py --platform canoe --source . --module targets/magisk_module/build/module_android.zip --wrapper submodules/uefi/build/SecureFastboot.efi --output app-components/canoe-payload.zip
+    - uses: actions/upload-artifact@v4
+      with:
+        name: app-components-canoe
+        path: app-components/canoe-payload.zip
+    - uses: actions/upload-artifact@v4
+      with:
+        name: fastboot_auth
+        path: tools/fastboot_auth/fastboot_auth
 
     - name: Unpack artifacts
       run: |

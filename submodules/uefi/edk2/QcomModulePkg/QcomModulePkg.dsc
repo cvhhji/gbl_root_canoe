@@ -34,14 +34,14 @@
 # * SPDX-License-Identifier: BSD-3-Clause-Clear
 #*/
 
-#/** @file QcomModulePkg.dsc
-# QcomModule package.
 
-################################################################################
-#
-# Defines Section - statements that will be processed to create a Makefile.
-#
-################################################################################
+
+
+
+
+
+
+
 [Defines]
   PLATFORM_NAME                  = QcomModulePkg
   PLATFORM_GUID                  = 4476742F-4C2D-BA9D-992A-CB82914F5E58
@@ -88,19 +88,34 @@
   BaseMemoryLib|MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
   LzmaDecompressLib|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
 
-  # FAT stack linked into LinuxLoader so the boot menu can read FAT32 volumes
-  # even where the platform firmware publishes nothing above Block I/O. These
-  # are the stock EDK2 drivers, re-exported as library classes.
+
+
+
   UnicodeCollationEngLib|MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishLib.inf
-  DiskIoDxeLib|MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoLib.inf
   FatDxeLib|FatPkg/EnhancedFatDxe/FatLib.inf
-  # Read-only EXT4 driver, linked in alongside the FAT stack so the boot menu
-  # can mount the ext4 persist partition. Started by hand from SfbStartFatStack,
-  # exactly like the three above; it binds to Disk I/O handles the connect pass
-  # has already built and installs Simple File System on the ext4 partition.
+  DiskIoDxeLib|MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoLib.inf
+
+
+
+
   Ext4DxeLib|Ext4Pkg/Ext4Dxe/Ext4DxeLib.inf
+
+  SfbConfigStoreLib|QcomModulePkg/Library/SfbConfigStoreLib/SfbConfigStoreLib.inf
+
+
+  SfbSecurityLib|QcomModulePkg/Library/SfbSecurityLib/SfbSecurityLib.inf
+
+
+
+  SfbMemFixupLib|QcomModulePkg/Library/SfbMemFixupLib/SfbMemFixupLib.inf
   OrderedCollectionLib|MdePkg/Library/BaseOrderedCollectionRedBlackTreeLib/BaseOrderedCollectionRedBlackTreeLib.inf
   TimeBaseLib|EmbeddedPkg/Library/TimeBaseLib/TimeBaseLib.inf
+
+
+  MbedTlsLib|CryptoPkg/Library/MbedTlsLib/MbedTlsLib.inf
+  BaseCryptLib|CryptoPkg/Library/BaseCryptLibMbedTls/BaseCryptLib.inf
+  RngLib|MdePkg/Library/BaseRngLibNull/BaseRngLibNull.inf
+  SynchronizationLib|MdePkg/Library/BaseSynchronizationLib/BaseSynchronizationLib.inf
 
 
 [LibraryClasses.ARM]
@@ -115,13 +130,17 @@
 
 [LibraryClasses.common.UEFI_APPLICATION]
   ReportStatusCodeLib|MdeModulePkg/Library/DxeReportStatusCodeLib/DxeReportStatusCodeLib.inf
-  # ExtractGuidedSectionLib|MdePkg/Library/DxeExtractGuidedSectionLib/DxeExtractGuidedSectionLib.inf
+
 
 [BuildOptions.common]
   GCC:*_*_*_ARCHCC_FLAGS  = -Wno-shift-negative-value -fstack-protector-all -Wno-varargs -fno-common -Wno-misleading-indentation -Wno-unknown-warning-option
   GCC:*_*_*_DLINK_FLAGS = -Wl,-Ttext=0x0
   GCC:*_*_*_CC_FLAGS = -DZ_SOLO
-  GCC:*_*_*_CC_FLAGS = -DPRODUCT_NAME=\"$(BOARD_BOOTLOADER_PRODUCT_NAME)\"
+
+
+
+
+  GCC:*_*_*_CC_FLAGS = -DPRODUCT_NAME='"$(BOARD_BOOTLOADER_PRODUCT_NAME)"'
 
   GCC:*_*_*_DLINK_FLAGS = $(CLANG_EXTRA_DLINK_FLAGS)
   !ifdef $(TARGET_AUDIO_FRAMEWORK)
@@ -265,20 +284,20 @@
 
 [PcdsFixedAtBuild.common]
 
-# DEBUG_ASSERT_ENABLED       0x01
-# DEBUG_PRINT_ENABLED        0x02
-# DEBUG_CODE_ENABLED         0x04
-# CLEAR_MEMORY_ENABLED       0x08
-# ASSERT_BREAKPOINT_ENABLED  0x10
-# ASSERT_DEADLOOP_ENABLED    0x20
+
+
+
+
+
+
 
   gEfiMdePkgTokenSpaceGuid.PcdDebugPropertyMask|0x2f
   gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000042
   gEfiMdePkgTokenSpaceGuid.PcdReportStatusCodePropertyMask|0x06
 
-# Consumed by the embedded FAT stack. Pinned here rather than left to the
-# package defaults because the platform resolves PcdLib to the null instance,
-# so every PCD these drivers touch has to resolve at build time.
+
+
+
   gEfiMdePkgTokenSpaceGuid.PcdUefiVariableDefaultLang|"eng"
   gEfiMdePkgTokenSpaceGuid.PcdUefiVariableDefaultPlatformLang|"en-US"
   gEfiMdeModulePkgTokenSpaceGuid.PcdDiskIoDataBufferBlockNum|64
@@ -287,11 +306,11 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdUnicodeCollationSupport|TRUE
   gEfiMdeModulePkgTokenSpaceGuid.PcdUnicodeCollation2Support|TRUE
 
-################################################################################
-#
-# Components Section - list of all EDK II Modules needed by this Platform
-#
-################################################################################
+
+
+
+
+
 [Components.common]
 
 	QcomModulePkg/Application/LinuxLoader/LinuxLoader.inf {

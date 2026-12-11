@@ -19,20 +19,20 @@
 #include <Library/UefiLib.h>
 #include <Guid/FileInfo.h>
 
-/* Keeps the translation unit legal when the feature is compiled out. */
+
 CONST CHAR8 *gSfbBrowserModuleTag = "SuperFbBrowser";
 
-/* Longest single file name we will read out of a directory. */
-#define SFB_NAME_CHARS  128
+
+#define SFB_DIR_NAME_CHARS  128
 
 typedef struct {
-  CHAR16   Name[SFB_NAME_CHARS];
+  CHAR16   Name[SFB_DIR_NAME_CHARS];
   BOOLEAN  IsDir;
-  /* The synthetic ".." row: leaves the directory, or the volume when at root. */
+
   BOOLEAN  IsParent;
 } SFB_DIR_ENTRY;
 
-/* ---- path helpers ------------------------------------------------------- */
+
 
 STATIC
 BOOLEAN
@@ -69,7 +69,7 @@ SfbParentPath (IN OUT CHAR16 *Path)
     }
   }
 
-  /* Index now sits just past the separator that starts the last component. */
+
   if (Index <= 1) {
     Path[0] = L'\\';
     Path[1] = L'\0';
@@ -97,9 +97,9 @@ SfbIsEfiFile (IN CONST CHAR16 *Name)
                    (Ext[3] == L'i' || Ext[3] == L'I'));
 }
 
-/* ---- directory listing -------------------------------------------------- */
 
-/* Parent row first, then directories, then files, each alphabetically. */
+
+
 STATIC
 INTN
 SfbCompareDirEntries (IN CONST SFB_DIR_ENTRY *A, IN CONST SFB_DIR_ENTRY *B)
@@ -135,11 +135,11 @@ SfbSortDirEntries (IN OUT SFB_DIR_ENTRY *List, IN UINTN Count)
   }
 }
 
-/*
- * Fill List with the contents of Dir, preceded by a synthetic ".." row.
- * Truncated is set when the directory holds more than SFB_MAX_DIR_ENTRIES
- * items, so the caller can say so rather than silently hiding them.
- */
+
+
+
+
+
 STATIC
 EFI_STATUS
 SfbReadDirectory (IN EFI_FILE_PROTOCOL  *Dir,
@@ -160,14 +160,14 @@ SfbReadDirectory (IN EFI_FILE_PROTOCOL  *Dir,
     return EFI_INVALID_PARAMETER;
   }
 
-  /* The ".." row always exists: at the root it backs out to the volume list. */
+
   ZeroMem (&List[0], sizeof (List[0]));
-  StrCpyS (List[0].Name, SFB_NAME_CHARS, L"..");
+  StrCpyS (List[0].Name, SFB_DIR_NAME_CHARS, L"..");
   List[0].IsDir = TRUE;
   List[0].IsParent = TRUE;
   *Count = 1;
 
-  InfoSize = sizeof (EFI_FILE_INFO) + SFB_NAME_CHARS * sizeof (CHAR16);
+  InfoSize = sizeof (EFI_FILE_INFO) + SFB_DIR_NAME_CHARS * sizeof (CHAR16);
   Info = AllocateZeroPool (InfoSize);
   if (Info == NULL) {
     return EFI_OUT_OF_RESOURCES;
@@ -184,7 +184,7 @@ SfbReadDirectory (IN EFI_FILE_PROTOCOL  *Dir,
     Status = Dir->Read (Dir, &BufferSize, Info);
 
     if (Status == EFI_BUFFER_TOO_SMALL) {
-      /* A name longer than we budgeted for; grow once and retry this entry. */
+
       EFI_FILE_INFO  *Bigger = AllocateZeroPool (BufferSize);
 
       if (Bigger == NULL) {
@@ -201,13 +201,13 @@ SfbReadDirectory (IN EFI_FILE_PROTOCOL  *Dir,
       break;
     }
 
-    /* A zero-length read marks the end of the directory. */
+
     if (BufferSize == 0) {
       Status = EFI_SUCCESS;
       break;
     }
 
-    /* We supply our own parent row and have no use for ".". */
+
     if (StrCmp (Info->FileName, L".") == 0 ||
         StrCmp (Info->FileName, L"..") == 0) {
       continue;
@@ -220,8 +220,8 @@ SfbReadDirectory (IN EFI_FILE_PROTOCOL  *Dir,
     }
 
     ZeroMem (&List[*Count], sizeof (List[0]));
-    StrnCpyS (List[*Count].Name, SFB_NAME_CHARS, Info->FileName,
-              SFB_NAME_CHARS - 1);
+    StrnCpyS (List[*Count].Name, SFB_DIR_NAME_CHARS, Info->FileName,
+              SFB_DIR_NAME_CHARS - 1);
     List[*Count].IsDir =
       (BOOLEAN)((Info->Attribute & EFI_FILE_DIRECTORY) != 0);
     (*Count)++;
@@ -266,13 +266,13 @@ SfbOpenDirectory (IN EFI_HANDLE          Volume,
   return Status;
 }
 
-/* ---- action menu for a chosen EFI application --------------------------- */
 
-/*
- * A UEFI driver is loaded, not booted: it installs protocols and returns rather
- * than taking over the machine. Offer just that. Never unwinds to the boot menu
- * (a driver is not a boot entry), so this always returns FALSE.
- */
+
+
+
+
+
+
 STATIC
 BOOLEAN
 SfbDriverActionMenu (IN EFI_HANDLE   Volume,
@@ -290,10 +290,10 @@ SfbDriverActionMenu (IN EFI_HANDLE   Volume,
     SFB_KEY     Key;
     EFI_STATUS  Status;
 
-    SfbBeginScreen (L"EFI Driver", FullPath, ARRAY_SIZE (Actions));
+    SfbBeginScreen (L"EFI Driver", FullPath);
 
     for (Index = 0; Index < ARRAY_SIZE (Actions); Index++) {
-      SfbDrawRow ((BOOLEAN)(Index == Cursor), L" ", SfbText (Actions[Index]));
+      SfbDrawRow ((BOOLEAN)(Index == Cursor), L" ", Actions[Index]);
     }
 
     SfbEndScreen (L"Vol Up/Down: move   Power: select");
@@ -303,12 +303,9 @@ SfbDriverActionMenu (IN EFI_HANDLE   Volume,
       SfbMoveCursor (&Cursor, ARRAY_SIZE (Actions), Key);
       continue;
     }
-    if (Key != SfbKeySelect) {
-      continue;
-    }
 
     if (Cursor == 0) {
-      /* Load: start the driver, then connect controllers so it binds. */
+
       Status = SfbLoadDriver (Volume, FullPath);
       if (!EFI_ERROR (Status)) {
         SfbConnectAll ();
@@ -322,11 +319,11 @@ SfbDriverActionMenu (IN EFI_HANDLE   Volume,
   }
 }
 
-/*
- * Offer what can be done with one .efi. Returns TRUE when the browser should
- * unwind all the way back to the boot menu, which is what adding an entry does
- * so the user immediately sees it listed.
- */
+
+
+
+
+
 STATIC
 BOOLEAN
 SfbEfiActionMenu (IN EFI_HANDLE   Volume,
@@ -334,7 +331,7 @@ SfbEfiActionMenu (IN EFI_HANDLE   Volume,
                   IN CONST CHAR16 *Name)
 {
   STATIC CONST CHAR16  *Actions[] = {
-    L"Boot (temporary)",
+    L"Boot",
     L"Add to BootMenu",
     L"Back"
   };
@@ -345,7 +342,7 @@ SfbEfiActionMenu (IN EFI_HANDLE   Volume,
   BOOLEAN            IsDriver = FALSE;
   EFI_FILE_PROTOCOL  *Root = NULL;
 
-  /* A driver image gets its own Load/Back menu rather than the boot actions. */
+
   if (!EFI_ERROR (SfbOpenVolumeRoot (Volume, &Root)) && Root != NULL) {
     IsDriver = SfbIsEfiDriverFile (Root, FullPath);
     Root->Close (Root);
@@ -364,10 +361,10 @@ SfbEfiActionMenu (IN EFI_HANDLE   Volume,
     UINTN    Index;
     SFB_KEY  Key;
 
-    SfbBeginScreen (L"EFI Application", FullPath, ARRAY_SIZE (Actions));
+    SfbBeginScreen (L"EFI Application", FullPath);
 
     for (Index = 0; Index < ARRAY_SIZE (Actions); Index++) {
-      SfbDrawRow ((BOOLEAN)(Index == Cursor), L" ", SfbText (Actions[Index]));
+      SfbDrawRow ((BOOLEAN)(Index == Cursor), L" ", Actions[Index]);
     }
 
     SfbEndScreen (L"Vol Up/Down: move   Power: select");
@@ -377,14 +374,10 @@ SfbEfiActionMenu (IN EFI_HANDLE   Volume,
       SfbMoveCursor (&Cursor, ARRAY_SIZE (Actions), Key);
       continue;
     }
-    if (Key != SfbKeySelect) {
-      continue;
-    }
 
     if (Cursor == 0) {
-      /* Temporary: deliberately does not touch the default-entry variable.
-       * Menu-driven launch, so clear the screen for the "Booting" banner. */
-      Status = SfbLaunchEntry (&Entry, TRUE, TRUE);
+
+      Status = SfbLaunchEntry (&Entry, TRUE, NULL);
       if (EFI_ERROR (Status)) {
         SfbReportStatus (L"Boot failed", Status);
       }
@@ -392,25 +385,33 @@ SfbEfiActionMenu (IN EFI_HANDLE   Volume,
     }
 
     if (Cursor == 1) {
-      Status = SfbSaveCustomEntry (&Entry);
-      if (EFI_ERROR (Status)) {
-        SfbReportStatus (L"Could not save entry", Status);
-        continue;
+      SFB_ENTRY_LIST  *List = SfbEntries ();
+
+
+      if (List == NULL || !SfbEntryListAppend (List, &Entry)) {
+        SfbReportStatus (L"Already listed or list full", EFI_ALREADY_STARTED);
+        return FALSE;
       }
-      SfbReportStatus (L"Added to boot menu", Status);
-      SfbFreeEntry (&Entry);
+      Status = SfbWriteStoredEntries (List);
+      SfbReportStatus (EFI_ERROR (Status) ? L"Added, but could not be stored"
+                                          : L"Added to boot menu",
+                       Status);
       return TRUE;
     }
 
-    SfbFreeEntry (&Entry);
+    if (Entry.DevicePath != NULL) {
+      FreePool (Entry.DevicePath);
+    }
     return FALSE;
   }
 }
 
-/* ---- directory navigation ----------------------------------------------- */
 
-/* Returns TRUE when the browser should unwind back to the boot menu. */
-STATIC
+
+
+
+
+
 BOOLEAN
 SfbBrowseVolume (IN EFI_HANDLE   Volume,
                  IN CONST CHAR16 *VolumeLabel,
@@ -429,9 +430,8 @@ SfbBrowseVolume (IN EFI_HANDLE   Volume,
     return FALSE;
   }
 
-  /* Start at the volume's browse root: "\" for FAT32, "\efisp" for the ext4
-   * persist volume. It is also the floor: ".." there backs out to the volume
-   * list rather than climbing above it. */
+
+
   StrCpyS (Path, SFB_PATH_CHARS, BrowseRoot);
 
   while (TRUE) {
@@ -460,7 +460,7 @@ SfbBrowseVolume (IN EFI_HANDLE   Volume,
       if (EFI_ERROR (Status)) {
         SfbReportStatus (L"Cannot read directory", Status);
         if (StrCmp (Path, BrowseRoot) == 0) {
-          /* The browse root itself is unusable; give up on this volume. */
+
           break;
         }
         SfbParentPath (Path);
@@ -471,7 +471,7 @@ SfbBrowseVolume (IN EFI_HANDLE   Volume,
       Reload = FALSE;
     }
 
-    SfbBeginScreen (VolumeLabel, Path, MIN (Count, SFB_VISIBLE_ROWS) + 2);
+    SfbBeginScreen (VolumeLabel, Path);
 
     Start = SfbWindowStart (Cursor, Count, SFB_VISIBLE_ROWS);
     Last = Start + SFB_VISIBLE_ROWS;
@@ -508,9 +508,6 @@ SfbBrowseVolume (IN EFI_HANDLE   Volume,
       SfbMoveCursor (&Cursor, Count, Key);
       continue;
     }
-    if (Key != SfbKeySelect) {
-      continue;
-    }
 
     if (Count == 0) {
       continue;
@@ -520,7 +517,7 @@ SfbBrowseVolume (IN EFI_HANDLE   Volume,
 
     if (Selected->IsParent) {
       if (StrCmp (Path, BrowseRoot) == 0) {
-        /* Already at the browse root: back out to the volume list. */
+
         break;
       }
       SfbParentPath (Path);
@@ -547,7 +544,7 @@ SfbBrowseVolume (IN EFI_HANDLE   Volume,
       return TRUE;
     }
 
-    /* A temporary boot may have changed the volume underneath us. */
+
     Reload = TRUE;
   }
 
@@ -556,7 +553,7 @@ SfbBrowseVolume (IN EFI_HANDLE   Volume,
   return FALSE;
 }
 
-/* ---- volume selection --------------------------------------------------- */
+
 
 typedef struct {
   CHAR16  Label[SFB_DESC_CHARS];
@@ -573,12 +570,20 @@ SfbRunFileBrowser (VOID)
   UINTN           Cursor = 0;
   UINTN           Index;
 
-  /* Media may have been inserted since the loader started. */
+  SfbShowEnteringScreen (L"File Browser");
+
+
   SfbStartFatStack ();
+
+
+
+
+
+
 
   Status = SfbLocateVolumes (&Volumes, &VolumeCount);
   if (EFI_ERROR (Status) || Volumes == NULL || VolumeCount == 0) {
-    SfbReportStatus (L"No FAT32 volumes found",
+    SfbReportStatus (L"No file system volumes found",
                      EFI_ERROR (Status) ? Status : EFI_NOT_FOUND);
     if (Volumes != NULL) {
       FreePool (Volumes);
@@ -604,7 +609,7 @@ SfbRunFileBrowser (VOID)
       Root->Close (Root);
     }
 
-    /* Tag the ext4 persist volume so it is told apart from FAT32 media. */
+
     if (SfbIsExt4Volume (Volumes[Index])) {
       if (Label[0] != L'\0') {
         StrnCatS (Label, SFB_DESC_CHARS, L" (ext4)",
@@ -623,7 +628,7 @@ SfbRunFileBrowser (VOID)
     }
   }
 
-  /* One extra row for "Back". */
+
   RowCount = VolumeCount + 1;
 
   while (TRUE) {
@@ -631,8 +636,7 @@ SfbRunFileBrowser (VOID)
     UINTN    Last;
     SFB_KEY  Key;
 
-    SfbBeginScreen (L"EFI Program Selector", L"Choose a FAT32 volume to browse.",
-                     MIN (RowCount, SFB_VISIBLE_ROWS) + 1);
+    SfbBeginScreen (L"EFI Program Selector", L"Choose a volume to browse.");
 
     Start = SfbWindowStart (Cursor, RowCount, SFB_VISIBLE_ROWS);
     Last = Start + SFB_VISIBLE_ROWS;
@@ -642,7 +646,7 @@ SfbRunFileBrowser (VOID)
 
     for (Index = Start; Index < Last; Index++) {
       if (Index == VolumeCount) {
-        SfbDrawRow ((BOOLEAN)(Index == Cursor), L" ", SfbText (L"Back"));
+        SfbDrawRow ((BOOLEAN)(Index == Cursor), L" ", L"Back");
       } else {
         SfbDrawRow ((BOOLEAN)(Index == Cursor), L"[V]", Rows[Index].Label);
       }
@@ -659,28 +663,18 @@ SfbRunFileBrowser (VOID)
       SfbMoveCursor (&Cursor, RowCount, Key);
       continue;
     }
-    if (Key != SfbKeySelect) {
-      continue;
-    }
 
     if (Cursor == VolumeCount) {
+      SfbDebounceMenuExit ();
       break;
     }
 
-    {
-      /* Browse from the volume's root: "\" for FAT32, "\efisp" for the ext4
-       * persist volume. SfbVolumeRootPrefix gives "" for FAT32, which here
-       * means the plain volume root. */
-      CONST CHAR16  *Prefix = SfbVolumeRootPrefix (Volumes[Cursor]);
-      CONST CHAR16  *BrowseRoot = (Prefix[0] == L'\0') ? L"\\" : Prefix;
 
-      if (SfbBrowseVolume (Volumes[Cursor], Rows[Cursor].Label, BrowseRoot)) {
-        break;
-      }
+    if (SfbBrowseVolume (Volumes[Cursor], Rows[Cursor].Label, L"\\")) {
+      break;
     }
   }
 
   FreePool (Rows);
   FreePool (Volumes);
 }
-

@@ -8,15 +8,15 @@
 
 #include "Ext4Dxe.h"
 
-/**
-   Retrieves the filename of the directory entry and converts it to UTF-16/UCS-2
 
-   @param[in]      Entry   Pointer to a EXT4_DIR_ENTRY.
-   @param[out]      Ucs2FileName   Pointer to an array of CHAR16's, of size EXT4_NAME_MAX + 1.
 
-   @retval EFI_SUCCESS   Unicode collation was successfully initialised.
-   @retval !EFI_SUCCESS  Failure.
-*/
+
+
+
+
+
+
+
 EFI_STATUS
 Ext4GetUcs2DirentName (
   IN EXT4_DIR_ENTRY *Entry,
@@ -29,21 +29,21 @@ Ext4GetUcs2DirentName (
 
   Utf8NameBuf[Entry->name_len] = '\0';
 
-  // TODO: Use RedfishPkg's UTF-8 translation routines.
-  // This only handles ASCII which is incorrect
+
+
   return AsciiStrToUnicodeStrS (Utf8NameBuf, Ucs2FileName, EXT4_NAME_MAX + 1);
 }
 
-/**
-   Retrieves a directory entry.
 
-   @param[in]      Directory   Pointer to the opened directory.
-   @param[in]      NameUnicode Pointer to the UCS-2 formatted filename.
-   @param[in]      Partition   Pointer to the ext4 partition.
-   @param[out]     Result      Pointer to the destination directory entry.
 
-   @return The result of the operation.
-*/
+
+
+
+
+
+
+
+
 EFI_STATUS
 Ext4RetrieveDirent (
   IN EXT4_FILE *File,
@@ -73,7 +73,7 @@ Ext4RetrieveDirent (
 
   DivU64x32Remainder (DirInoSize, Partition->BlockSize, &BlockRemainder);
   if(BlockRemainder != 0) {
-    // Directory inodes need to have block aligned sizes
+
     return EFI_VOLUME_CORRUPTED;
   }
 
@@ -99,23 +99,23 @@ Ext4RetrieveDirent (
       RemainingBlock = Partition->BlockSize - (b - Buf);
 
       if(Entry->name_len > RemainingBlock || Entry->rec_len > RemainingBlock) {
-        // Corrupted filesystem
-        // TODO: Do the proper ext4 corruption detection thing and dirty the filesystem.
+
+
         FreePool (Buf);
         return EFI_VOLUME_CORRUPTED;
       }
 
-      // Ignore names bigger than our limit.
 
-      /* Note: I think having a limit is sane because:
-        1) It's nicer to work with.
-        2) Linux and a number of BSDs also have a filename limit of 255.
-      */
+
+
+
+
+
       if(Entry->name_len > EXT4_NAME_MAX) {
         continue;
       }
 
-      // Unused entry
+
       if(Entry->inode == 0) {
         b += Entry->rec_len;
         continue;
@@ -125,14 +125,14 @@ Ext4RetrieveDirent (
 
       Status = Ext4GetUcs2DirentName (Entry, Ucs2FileName);
 
-      /* In theory, this should never fail.
-       * In reality, it's quite possible that it can fail, considering filenames in
-       * Linux (and probably other nixes) are just null-terminated bags of bytes, and don't
-       * need to form valid ASCII/UTF-8 sequences.
-       */
+
+
+
+
+
       if (EFI_ERROR (Status)) {
-        // If we error out, skip this entry
-        // I'm not sure if this is correct behaviour, but I don't think there's a precedent here.
+
+
         b += Entry->rec_len;
         continue;
       }
@@ -160,16 +160,16 @@ Ext4RetrieveDirent (
   return EFI_NOT_FOUND;
 }
 
-/**
-   Opens a file using a directory entry.
 
-   @param[in]      Partition   Pointer to the ext4 partition.
-   @param[in]      OpenMode    Mode in which the file is supposed to be open.
-   @param[out]     OutFile     Pointer to the newly opened file.
-   @param[in]      Entry       Directory entry to be used.
 
-   @retval EFI_STATUS          Result of the operation
-*/
+
+
+
+
+
+
+
+
 EFI_STATUS
 Ext4OpenDirent (
   IN  EXT4_PARTITION *Partition,
@@ -208,7 +208,7 @@ Ext4OpenDirent (
     goto Error;
   }
 
-  // This should not fail.
+
   StrCpyS (File->FileName, EXT4_NAME_MAX + 1, FileName);
 
   File->InodeNum = Entry->inode;
@@ -241,17 +241,17 @@ Error:
   return Status;
 }
 
-/**
-   Opens a file.
 
-   @param[in]      Directory   Pointer to the opened directory.
-   @param[in]      Name        Pointer to the UCS-2 formatted filename.
-   @param[in]      Partition   Pointer to the ext4 partition.
-   @param[in]      OpenMode    Mode in which the file is supposed to be open.
-   @param[out]     OutFile     Pointer to the newly opened file.
 
-   @return Result of the operation.
-*/
+
+
+
+
+
+
+
+
+
 EFI_STATUS
 Ext4OpenFile (
   IN  EXT4_FILE *Directory,
@@ -270,7 +270,7 @@ Ext4OpenFile (
     return Status;
   }
 
-  // EFI requires us to error out on ".." opens for the root directory
+
   if (Entry.inode == Directory->InodeNum) {
     return EFI_NOT_FOUND;
   }
@@ -300,7 +300,7 @@ Ext4OpenVolume (
     return EFI_OUT_OF_RESOURCES;
   }
 
-  // The filename will be "\"(null terminated of course)
+
   RootDir->FileName = AllocateZeroPool (2 * sizeof (CHAR16));
 
   if (!RootDir->FileName) {
@@ -327,14 +327,14 @@ Ext4OpenVolume (
   return EFI_SUCCESS;
 }
 
-/**
-   Validates a directory entry.
 
-   @param[in]      Dirent      Pointer to the directory entry.
 
-   @retval TRUE          Valid directory entry.
-           FALSE         Invalid directory entry.
-*/
+
+
+
+
+
+
 STATIC
 BOOLEAN
 Ext4ValidDirent (
@@ -348,7 +348,7 @@ Ext4ValidDirent (
     return FALSE;
   }
 
-  // Dirent sizes need to be 4 byte aligned
+
   if (Dirent->rec_len % 4) {
     return FALSE;
   }
@@ -356,18 +356,18 @@ Ext4ValidDirent (
   return TRUE;
 }
 
-/**
-   Reads a directory entry.
 
-   @param[in]      Partition   Pointer to the ext4 partition.
-   @param[in]      File        Pointer to the open directory.
-   @param[out]     Buffer      Pointer to the output buffer.
-   @param[in]      Offset      Initial directory position.
-   @param[in out] OutLength    Pointer to a UINTN that contains the length of the buffer,
-                               and the length of the actual EFI_FILE_INFO after the call.
 
-   @return Result of the operation.
-*/
+
+
+
+
+
+
+
+
+
+
 EFI_STATUS
 Ext4ReadDir (
   IN EXT4_PARTITION *Partition,
@@ -377,7 +377,7 @@ Ext4ReadDir (
   IN OUT UINTN *OutLength
   )
 {
-  DEBUG ((EFI_D_INFO, "[ext4] Ext4ReadDir offset %lu\n", Offset));
+  DEBUG ((EFI_D_VERBOSE, "[ext4] Ext4ReadDir offset %lu\n", Offset));
   EXT4_INODE      *DirIno;
   EFI_STATUS      Status;
   UINT64          DirInoSize;
@@ -391,7 +391,7 @@ Ext4ReadDir (
 
   DivU64x32Remainder (DirInoSize, Partition->BlockSize, &BlockRemainder);
   if(BlockRemainder != 0) {
-    // Directory inodes need to have block aligned sizes
+
     return EFI_VOLUME_CORRUPTED;
   }
 
@@ -400,8 +400,8 @@ Ext4ReadDir (
 
     TempFile = NULL;
 
-    // We (try to) read the maximum size of a directory entry at a time
-    // Note that we don't need to read any padding that may exist after it.
+
+
     Len    = sizeof (Entry);
     Status = Ext4Read (Partition, File, &Entry, Offset, &Len);
 
@@ -424,17 +424,17 @@ Ext4ReadDir (
       goto Out;
     }
 
-    // Invalid directory entry length
+
     if (!Ext4ValidDirent (&Entry)) {
       DEBUG ((EFI_D_ERROR, "[ext4] Invalid dirent at offset %lu\n", Offset));
       Status = EFI_VOLUME_CORRUPTED;
       goto Out;
     }
 
-    DEBUG ((EFI_D_INFO, "[ext4] dirent size %lu\n", Entry.rec_len));
+    DEBUG ((EFI_D_VERBOSE, "[ext4] dirent size %lu\n", Entry.rec_len));
 
     if (Entry.inode == 0) {
-      // When inode = 0, it's unused
+
       Offset += Entry.rec_len;
       continue;
     }
@@ -445,7 +445,7 @@ Ext4ReadDir (
       goto Out;
     }
 
-    // TODO: Is this needed?
+
     if (!StrCmp (TempFile->FileName, L".") || !StrCmp (TempFile->FileName, L"..")) {
       Offset += Entry.rec_len;
       Ext4CloseInternal (TempFile);

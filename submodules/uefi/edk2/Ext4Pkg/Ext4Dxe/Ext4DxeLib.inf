@@ -1,20 +1,5 @@
-## @file
-#  Static-library flavour of the Ext4Dxe EXT4 file system driver.
-#
-#  Identical sources to Ext4Dxe.inf, but exported as a library class so the
-#  LinuxLoader application can link the driver in and invoke Ext4EntryPoint ()
-#  itself, the same way it hand-starts the embedded FAT stack, instead of
-#  relying on a separately dispatched DXE driver.  Note the deliberate absence
-#  of UefiDriverEntryPoint: the consuming application already supplies
-#  _ModuleEntryPoint.
-#
-#  The driver is read-only in practice: Ext4WriteFile () returns
-#  EFI_WRITE_PROTECTED and no WriteBlocks/WriteDisk path exists, which is what
-#  the boot menu wants for mounting the persist partition.
-#
 #  Copyright (c) 2021 Pedro Falcato
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
-##
 
 [Defines]
   INF_VERSION                    = 0x00010005
@@ -33,13 +18,14 @@
   Inode.c
   Directory.c
   Extents.c
+  ImageMap.c
   File.c
   Collation.c
   Crc32c.c
-  Crc16.c
 
 [Packages]
   EmbeddedPkg/EmbeddedPkg.dec
+  Ext4Pkg/Ext4Pkg.dec
   MdePkg/MdePkg.dec
 
 [LibraryClasses]

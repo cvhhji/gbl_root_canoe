@@ -1,0 +1,123 @@
+## @file
+#  library for the MbedTls.
+#
+#  Copyright (c) 2023, Intel Corporation. All rights reserved.<BR>
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = MbedTlsLib
+  FILE_GUID                      = BB8E7D92-3E14-4907-A890-B28C7A0A1931
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = MbedTlsLib
+
+[Sources]
+  Include/mbedtls/mbedtls_config.h
+  mbedtls/library/asn1parse.c
+  mbedtls/library/asn1write.c
+  mbedtls/library/base64.c
+  mbedtls/library/bignum.c
+  mbedtls/library/bignum_core.c
+  mbedtls/library/constant_time.c
+  mbedtls/library/md.c
+  mbedtls/library/oid.c
+  mbedtls/library/ecp.c
+  mbedtls/library/ecp_curves.c
+  mbedtls/library/ecdsa.c
+  mbedtls/library/pem.c
+  mbedtls/library/pk.c
+  mbedtls/library/pk_ecc.c
+  mbedtls/library/pk_wrap.c
+  mbedtls/library/pkparse.c
+  mbedtls/library/pkcs7.c
+  mbedtls/library/platform_util.c
+  mbedtls/library/rsa.c
+  mbedtls/library/rsa_alt_helpers.c
+  mbedtls/library/sha256.c
+  mbedtls/library/sha512.c
+  mbedtls/library/x509.c
+  mbedtls/library/x509_create.c
+  mbedtls/library/x509_crt.c
+  mbedtls/library/x509_crl.c
+  CrtWrapper.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  CryptoPkg/CryptoPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+
+[BuildOptions]
+
+
+
+
+  GCC:*_*_*_CC_FLAGS = -Wno-error=uninitialized-const-pointer
+
+
+
+
+
+
+
+
+
+
+  MSFT:*_*_IA32_CC_FLAGS   = /U_WIN32 /DEFI32 /wd4244 /wd4132 /wd4245 /wd4310 /wd4204 /wd4389
+  MSFT:*_*_X64_CC_FLAGS   = /U_WIN32 /DEFI32 /wd4244 /wd4132 /wd4245 /wd4310 /wd4204 /wd4389
+
+  INTEL:*_*_IA32_CC_FLAGS  = -U_WIN32 -U_WIN64  /w
+  INTEL:*_*_X64_CC_FLAGS   = -U_WIN32 -U_WIN64  /w
+
+
+
+
+
+
+
+
+  GCC:*_*_IA32_CC_FLAGS    = -U_WIN32 -U_WIN64 -U_MSC_VER -Wno-error=maybe-uninitialized -Wno-error=unused-but-set-variable
+  GCC:*_*_X64_CC_FLAGS     = -U_WIN32 -U_WIN64 -U_MSC_VER -Wno-error=maybe-uninitialized -Wno-error=format -Wno-format -Wno-error=unused-but-set-variable -DNO_MSABI_VA_FUNCS
+  GCC:*_*_AARCH64_CC_FLAGS = -U_WIN32 -U_WIN64 -U_MSC_VER -Wno-error=maybe-uninitialized -Wno-format -Wno-error=unused-but-set-variable -Wno-error=format
+  GCC:*_*_RISCV64_CC_FLAGS =  -Wno-error=maybe-uninitialized -Wno-format -Wno-error=unused-but-set-variable
+  GCC:*_*_LOONGARCH64_CC_FLAGS =  -Wno-error=maybe-uninitialized -Wno-format -Wno-error=unused-but-set-variable
+  GCC:*_CLANGDWARF_*_CC_FLAGS = -std=gnu99 -Wno-error=uninitialized
+  GCC:*_CLANGPDB_*_CC_FLAGS = -std=c99 -Wno-error=uninitialized -Wno-error=incompatible-pointer-types -Wno-error=pointer-sign -Wno-error=implicit-function-declaration -Wno-error=ignored-pragma-optimize -D__USE_MINGW_ANSI_STDIO=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  XCODE:*_*_IA32_CC_FLAGS   = -mmmx -msse -U_WIN32 -U_WIN64   -w -std=c99 -Wno-error=uninitialized
+  XCODE:*_*_X64_CC_FLAGS    = -mmmx -msse -U_WIN32 -U_WIN64   -w -std=c99 -Wno-error=uninitialized
+
+
+
+
+
+
+
+
+
+
+  GCC:*_*_AARCH64_CC_XIPFLAGS ==

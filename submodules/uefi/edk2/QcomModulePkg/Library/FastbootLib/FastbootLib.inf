@@ -70,11 +70,11 @@
   VERSION_STRING                 = 1.0
   LIBRARY_CLASS                  = FastbootLib
 
-#
-# The following information is for reference only and not required by the build tools.
-#
-#  VALID_ARCHITECTURES           = ARM, AARCH64
-#
+
+
+
+
+
 
 [BuildOptions.AARCH64]
   GCC:*_*_*_CC_FLAGS = $(SDLLVM_COMPILE_ANALYZE) $(SDLLVM_ANALYZE_REPORT)
@@ -82,6 +82,8 @@
 [Sources]
   FastbootMain.c
   UsbDescriptors.c
+  UsbSerial.c
+  FastbootResponse.c
   FastbootCmds.c
   PartitionTableUpdate.c
   PartitionRecord.c
@@ -116,6 +118,8 @@
   StackCanary
   DebugLib
   CompilerIntrinsicsLib
+
+  SfbSecurityLib
 
 [Protocols]
   gEfiSimpleTextInProtocolGuid

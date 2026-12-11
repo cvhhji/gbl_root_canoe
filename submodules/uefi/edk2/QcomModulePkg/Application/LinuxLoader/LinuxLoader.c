@@ -77,12 +77,36 @@
 #include "Library/ThreadStack.h"
 #include <Protocol/EFICardInfo.h>
 #include <Protocol/SimpleTextIn.h>
-#include <AndroidToolsUi.h>
 #include "SuperFbMenu.h"
+#include <Library/SfbConfigStore.h>
+#include <AndroidToolsUi.h>
+#include <Library/SfbMemFixup.h>
+#include <Library/SfbSecurity.h>
 
 #define MAX_APP_STR_LEN 64
 #define MAX_NUM_FS 10
 #define DEFAULT_STACK_CHK_GUARD 0xc0c0c0c0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 STATIC UINT8
 WaitForVolumeUpKey (IN UINT32 TimeoutMs)
@@ -94,7 +118,9 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
   EFI_INPUT_KEY Key;
   UINT8         KeyDetected = 0;
 
+
   gST->ConIn->Reset (gST->ConIn, FALSE);
+
 
   Status = gBS->CreateEvent (
                   EVT_TIMER,
@@ -108,6 +134,7 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
     return FALSE;
   }
 
+
   Status = gBS->SetTimer (
                   TimerEvent,
                   TimerRelative,
@@ -118,6 +145,7 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
     gBS->CloseEvent (TimerEvent);
     return FALSE;
   }
+
 
   WaitList[0] = gST->ConIn->WaitForKey;
   WaitList[1] = TimerEvent;
@@ -152,6 +180,7 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
     }
   }
 
+
   gBS->CloseEvent (TimerEvent);
 
   return KeyDetected;
@@ -162,6 +191,14 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 {
 
   EFI_STATUS Status;
+
+
+
+
+
+
+
+
 
   DEBUG ((EFI_D_INFO, "Loader Build Info: %a %a\n", __DATE__, __TIME__));
   DEBUG ((EFI_D_VERBOSE, "LinuxLoader Load Address to debug ABL: 0x%llx\n",
@@ -177,7 +214,21 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     goto stack_guard_update_default;
   }
 
+
+
+
+
+
+
+
+
+
+
   AtUiDisableWatchdogs ();
+  Status = SfbMemFixupInstall ();
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_ERROR, "Memory fix-ups incomplete: %r\n", Status));
+  }
 
   Status = EnumeratePartitions ();
 
@@ -192,38 +243,99 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   {
     UINT8  MenuRequested;
 
+
+
+
+
+
+
+
+
     MenuRequested = WaitForVolumeUpKey (1000);
     DEBUG ((EFI_D_INFO, "SFB: power-on volume-up detected=%u\n", MenuRequested));
 
+
+
+
+
+
+
     Status = SfbStartFatStack ();
     if (EFI_ERROR (Status)) {
-
       DEBUG ((EFI_D_ERROR, "Unable to start the FAT stack: %r\n", Status));
     }
+    Status = SfbConfigStoreMount ();
+    if (EFI_ERROR (Status)) {
+      DEBUG ((EFI_D_ERROR, "Booting without a config store: %r\n", Status));
+    }
+
+
+
+    (VOID)SfbMemFixupLoadConfig ();
+
+
+
+
+
+
+
+
+    SfbSecurityLoadCerts ();
+    if (!SfbSecurityAuthEnabled ()) {
+      SfbSecurityGrantPrivilege ();
+    }
+
+    (VOID)SfbSecurityInstallProtocol ();
+
+
+
+
+
 
     SfbInitializeText ();
-    if (!MenuRequested) {
+    SfbRunStartup ((BOOLEAN)(MenuRequested != 0));
 
-      SfbLaunchDefaultEntry ();
-    }
 
-    SfbShowEnteringMenu ();
-    while (SfbRunBootMenu ()) {
+
+
+
+
+
+
+    while (TRUE) {
+      SfbShowEnteringMenu ();
+      if (!SfbRunBootMenu ()) {
+        Status = EFI_SUCCESS;
+        goto stack_guard_update_default;
+      }
+
       SfbShowFastbootMode ();
-#ifdef AUTO_VIRT_ABL
-      RebootDevice (NORMAL_MODE);
-#endif
+      DEBUG ((EFI_D_INFO, "Boot menu requested fastboot\n"));
+
+
+      SfbConfigStoreUnmount ();
       Status = FastbootInitialize ();
-      if (Status == EFI_ABORTED) {
-        SfbDebounceMenuExit ();
-        continue;
+      if (Status != EFI_ABORTED && EFI_ERROR (Status)) {
+        DEBUG ((EFI_D_ERROR, "Failed to Launch Fastboot App: %d\n", Status));
+        goto stack_guard_update_default;
       }
-      if (EFI_ERROR (Status)) {
-        DEBUG ((EFI_D_ERROR, "Failed to Launch Fastboot App: %r\n", Status));
-      }
-      goto stack_guard_update_default;
+
+      DEBUG ((EFI_D_INFO, "Fastboot exited to the boot menu\n"));
+      SfbDebounceMenuExit ();
+      (VOID)SfbConfigStoreMount ();
+      (VOID)SfbLoadStoredEntries (SfbEntries ());
     }
-    Status = EFI_SUCCESS;
+  }
+
+#ifdef AUTO_VIRT_ABL
+  DEBUG ((EFI_D_INFO, "Rebooting the device.\n"));
+  RebootDevice (NORMAL_MODE);
+#endif
+  DEBUG ((EFI_D_INFO, "Launching fastboot\n"));
+  Status = FastbootInitialize ();
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_ERROR, "Failed to Launch Fastboot App: %d\n", Status));
+    goto stack_guard_update_default;
   }
 
 stack_guard_update_default:

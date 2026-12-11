@@ -7,6 +7,8 @@ if [ -z "$MODDIR" ]; then
   exit 1
 fi
 
+. "$MODDIR/bin/operation_lock.sh" || exit 1
+
 export MODPATH=$MODDIR
 export BINDIR=$MODDIR/bin
 export KSU_MODULE=${KSU_MODULE:-fake_bl_efisp}
@@ -285,7 +287,20 @@ current_pid() {
 
 persist_mounted() { grep -q " $PERSIST_MNT " /proc/mounts; }
 
+ensure_settings_at() (
+  destination=$1
+  [ ! -L "$destination/settings.fat" ] || exit 1
+  if [ -e "$destination/settings.fat" ]; then
+    "$MODDIR/bin/hawi_image" check-settings "$destination/settings.fat"
+  else
+    stage="$destination/settings.fat.new-$$"
+    [ ! -e "$stage" ] || exit 1
+    "$MODDIR/bin/hawi_image" settings "$stage" && mv "$stage" "$destination/settings.fat"
+  fi
+)
+
 place_efisp_tree_to() {
+  ensure_settings_at "$1" || return 1
   run_quiet "$TEXT_EFISP_WRITE_FAILED" cp -r "$MODDIR/efisp/." "$1/" || return 1
   if [ ! -s "$1/MENU.ID" ]; then
     run_quiet "$TEXT_EFISP_WRITE_FAILED" sh -c 'cat /proc/sys/kernel/random/uuid > "$1/MENU.ID"' sh "$1" || return 1
@@ -406,7 +421,7 @@ update_bds_tools() {
   return 0
 }
 
-cleanup_lock() { rm -rf "$LOCK_DIR" "$PID_FILE" "$COMMAND_LOG" "$RUNTIME_DIR/patch.log"; }
+cleanup_lock() { rm -rf "$LOCK_DIR" "$PID_FILE" "$COMMAND_LOG" "$RUNTIME_DIR/patch.log"; efi_operation_release; }
 
 print_status() {
   ensure_runtime
@@ -507,6 +522,8 @@ run_flash() {
   fi
 
   ensure_runtime
+  efi_operation_acquire || { write_state error "$TEXT_BUSY"; return 1; }
+  trap efi_operation_release EXIT
   mkdir "$LOCK_DIR" 2>/dev/null || { write_log "$TEXT_BUSY"; exit 1; }
   echo $$ > "$PID_FILE"
   trap cleanup_lock EXIT
@@ -575,6 +592,12 @@ run_flash() {
     exit 0
   fi
 
+  current_abl=$(partition_path abl "$current_slot")
+  if [ -s "$EFISP_DIR/boot.efi" ] && cmp -s "$current_abl" "$abl"; then
+    write_state error "Current and target loaders already match; OTA already processed"
+    return 1
+  fi
+
   efisp_fail=0
   skip_abl_flash=0
   update_efisp "$abl" no
@@ -632,6 +655,8 @@ run_patch() {
   arg_str="$1"
 
   ensure_runtime
+  efi_operation_acquire || { write_state error "$TEXT_BUSY"; return 1; }
+  trap efi_operation_release EXIT
   mkdir "$LOCK_DIR" 2>/dev/null || { write_log "$TEXT_BUSY"; exit 1; }
   echo $$ > "$PID_FILE"
   trap cleanup_lock EXIT

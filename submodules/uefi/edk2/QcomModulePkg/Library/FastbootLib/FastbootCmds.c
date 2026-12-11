@@ -66,6 +66,7 @@ found at
 #define PVMFW_CONFIG_MAX_BLOBS 2
 
 #define CHECK_ADD64(a, b) ((MAX_UINT64 - b < a) ? TRUE : FALSE)
+#include "FastbootResponse.h"
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -77,6 +78,7 @@ found at
 #include <Library/PartitionTableUpdate.h>
 #include <Library/PcdLib.h>
 #include <Library/PrintLib.h>
+#include <Library/SfbSecurity.h>
 #include <Library/ThreadStack.h>
 #include <Library/UefiApplicationEntryPoint.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -289,14 +291,12 @@ UINTN GetXfrSize (VOID)
 STATIC VOID
 FastbootAck (IN CONST CHAR8 *code, CONST CHAR8 *Reason)
 {
-  if (Reason == NULL)
-    Reason = "";
 
-  AsciiSPrint (GetFastbootDeviceData ()->gTxBuffer, MAX_RSP_SIZE, "%a%a", code,
-               Reason);
+
+  UINTN Length = SfbFastbootEncodeResponse (
+      code, Reason, GetFastbootDeviceData ()->gTxBuffer);
   GetFastbootDeviceData ()->UsbDeviceProtocol->Send (
-      ENDPOINT_OUT, AsciiStrLen (GetFastbootDeviceData ()->gTxBuffer),
-      GetFastbootDeviceData ()->gTxBuffer);
+      ENDPOINT_OUT, Length, GetFastbootDeviceData ()->gTxBuffer);
   DEBUG ((EFI_D_VERBOSE, "Sending %d:%a\n",
           AsciiStrLen (GetFastbootDeviceData ()->gTxBuffer),
           GetFastbootDeviceData ()->gTxBuffer));
@@ -1300,8 +1300,47 @@ CmdFetch (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
     FastbootFail ("Invalid partition name");
     return;
   }
-  AsciiStrToUnicodeStr (FetchArg, PartitionName);
 
+
+
+
+  if (AsciiStrCmp (FetchArg, "sb_challenge") == 0) {
+    CONST UINT8 *Nonce;
+
+    if ((SizeGiven && (ByteOffset != 0 ||
+                       RequestSize < SFB_SECURITY_CHALLENGE_SIZE))) {
+      FastbootFail ("Invalid challenge range");
+      return;
+    }
+    Nonce = SfbSecurityChallenge ();
+    TxBuffer = GetFastbootDeviceData ()->gTxBuffer;
+    AsciiSPrint (TxBuffer, MAX_RSP_SIZE, "DATA%08x",
+                 SFB_SECURITY_CHALLENGE_SIZE);
+    Status = GetFastbootDeviceData ()->UsbDeviceProtocol->Send (
+        ENDPOINT_OUT, AsciiStrLen (TxBuffer), TxBuffer);
+    if (Status != EFI_SUCCESS) {
+      FastbootFail ("Failed to send challenge header");
+      return;
+    }
+    WaitForTransferComplete ();
+    Status = GetFastbootDeviceData ()->UsbDeviceProtocol->Send (
+        ENDPOINT_OUT, SFB_SECURITY_CHALLENGE_SIZE, (UINT8 *)Nonce);
+    if (Status != EFI_SUCCESS) {
+      FastbootFail ("Failed to send challenge");
+      return;
+    }
+    WaitForTransferComplete ();
+    FastbootOkay ("");
+    return;
+  }
+
+
+  if (SfbSecurityLocked ()) {
+    FastbootFail ("Device locked; only fetch:sb_challenge is available");
+    return;
+  }
+
+  AsciiStrToUnicodeStr (FetchArg, PartitionName);
   Status = PartitionGetInfo (PartitionName, &BlockIo, &Handle);
   if (Status != EFI_SUCCESS) {
     FastbootFail ("Partition not found");
@@ -1526,6 +1565,34 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   }
   AsciiStrToUnicodeStr (arg, PartitionName);
 
+
+
+
+
+  if (StrnCmp (PartitionName, L"sb_challenge.sig",
+               StrLen (L"sb_challenge.sig")) == 0) {
+    if (!SfbSecurityAuthEnabled ()) {
+      FastbootFail ("No authorization configured");
+      return;
+    }
+    if (EFI_ERROR (SfbSecurityVerifyChallenge (mFlashDataBuffer,
+                                               (UINTN)mFlashNumDataBytes))) {
+      FastbootFail ("Challenge rejected");
+      return;
+    }
+    FastbootOkay ("Unlocked");
+    return;
+  }
+
+
+  if (SfbSecurityLocked ()) {
+    FastbootFail ("Device locked; authorize via sb_challenge first");
+    return;
+  }
+
+
+
+
   Token = StrStr (PartitionName, L":");
 
   if (Token) {
@@ -1717,6 +1784,11 @@ CmdErase (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   CHAR16 PartitionName[MAX_GPT_NAME_SIZE];
 
   WaitForFlashFinished ();
+
+  if (SfbSecurityLocked ()) {
+    FastbootFail ("Device locked; authorize via sb_challenge first");
+    return;
+  }
 
   if (AsciiStrLen (arg) >= MAX_GPT_NAME_SIZE) {
     FastbootFail ("Invalid partition name");
@@ -2240,26 +2312,45 @@ CmdReboot (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   FastbootFail ("Failed to reboot");
 }
 
+
+
+
+
+
+
+STATIC VOID
+CmdExitToMenu (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
+{
+  (VOID)arg;
+  (VOID)data;
+  (VOID)sz;
+
+  DEBUG ((EFI_D_INFO, "exit to boot menu requested\n"));
+  FastbootOkay ("");
+  WaitForTransferComplete ();
+  FastbootRequestExitToMenu ();
+}
+
 STATIC VOID UpdateGetVarVariable (VOID)
 {
+}
+
+STATIC VOID
+FastbootGetVarInfo (CONST CHAR8 *Payload)
+{
+  FastbootInfo (Payload);
+
+  WaitForTransferComplete ();
 }
 
 STATIC VOID CmdGetVarAll (VOID)
 {
   FASTBOOT_VAR *Var;
-  CHAR8 GetVarAll[MAX_RSP_SIZE];
 
-  for (Var = Varlist; Var; Var = Var->next) {
-    AsciiStrnCpyS (GetVarAll, sizeof (GetVarAll), Var->name, MAX_RSP_SIZE);
-    AsciiStrnCatS (GetVarAll, sizeof (GetVarAll), ":", AsciiStrLen (":"));
-    AsciiStrnCatS (GetVarAll, sizeof (GetVarAll), Var->value, MAX_RSP_SIZE);
-    FastbootInfo (GetVarAll);
+  for (Var = Varlist; Var; Var = Var->next)
+    SfbFastbootGetVarInfo (Var->name, Var->value, FastbootGetVarInfo);
 
-    WaitForTransferComplete ();
-    ZeroMem (GetVarAll, sizeof (GetVarAll));
-  }
-
-  FastbootOkay (GetVarAll);
+  FastbootOkay ("");
 }
 
 STATIC VOID
@@ -2370,6 +2461,13 @@ CmdBoot (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
   boot_img_hdr *hdr = Data;
     VOID            *EfiData = NULL;
   UINT32           EfiSize = 0;
+
+  if (SfbSecurityLocked ()) {
+    FastbootFail ("Device locked; authorize via sb_challenge first");
+    return;
+  }
+
+
 
   if (IsEfiInBootImg (hdr, Size, &EfiData, &EfiSize)) {
     DEBUG ((EFI_D_INFO, "CmdBoot: EFI image in boot.img, size=%u\n", EfiSize));
@@ -2643,6 +2741,8 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
       {"boot", CmdBoot},
 #endif
       {"reboot", CmdReboot},
+      {"exit", CmdExitToMenu},
+      {"oem exit", CmdExitToMenu},
       {"getvar:", CmdGetVar},
       {"download:", CmdDownload},
   };
@@ -2651,6 +2751,14 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
                   sizeof (MaxBufferSizeStr), "%ld", MaxDataBufferSize);
   FastbootPublishVar ("max-download-size", MaxBufferSizeStr);
   FastbootPublishVar ("max-fetch-size", MaxBufferSizeStr);
+  {
+    STATIC CHAR8 SbChallengeSizeStr[16];
+
+    AsciiSPrint (SbChallengeSizeStr, sizeof (SbChallengeSizeStr), "%08x",
+                 SFB_SECURITY_CHALLENGE_SIZE);
+    FastbootPublishVar ("partition-size:sb_challenge", SbChallengeSizeStr);
+    FastbootPublishVar ("partition-type:sb_challenge", "raw");
+  }
 
   AsciiSPrint (FullProduct, sizeof (FullProduct), "%a", PRODUCT_NAME);
   FastbootPublishVar ("product", FullProduct);

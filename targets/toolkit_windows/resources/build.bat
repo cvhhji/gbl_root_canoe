@@ -1,31 +1,61 @@
-REM change to the directory of this script
 @echo off
+setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-cd /d %~dp0
+pushd "%~dp0" >nul || exit /b 1
 
-bin\extractfv images/abl.img
-if not exist extracted\LinuxLoader.efi (
-  echo ERROR: extractfv produced no LinuxLoader.efi
-  exit /b 1
+if not exist "images\abl.img" (
+  echo ERROR: Place your stock ABL image at images/abl.img first.
+  goto :fail
 )
-move /Y extracted\LinuxLoader.efi ABL_original.efi >nul
-bin\patch_abl ABL_original.efi efisp\boot.efi > patch_log.txt 2>&1
+if not exist "bin\extractfv.exe" (
+  echo ERROR: Missing bin/extractfv.exe. Extract the complete toolkit archive.
+  goto :fail
+)
+if not exist "bin\patch_abl.exe" (
+  echo ERROR: Missing bin/patch_abl.exe. Extract the complete toolkit archive.
+  goto :fail
+)
+if not exist "efisp\" mkdir "efisp"
+
+
+del /q "extracted\LinuxLoader.efi" "ABL_original.efi" "efisp\boot.efi" "patch_log.txt" 2>nul
+if exist "extracted\LinuxLoader.efi" goto :cleanup_failed
+if exist "ABL_original.efi" goto :cleanup_failed
+if exist "efisp\boot.efi" goto :cleanup_failed
+if exist "patch_log.txt" goto :cleanup_failed
+
+"bin\extractfv.exe" "images\abl.img"
 if errorlevel 1 (
-  type patch_log.txt
-  echo ERROR: patch_abl failed
-  exit /b 1
+  echo ERROR: extractfv failed.
+  goto :fail
 )
-type patch_log.txt
-if not exist efisp\boot.efi (
+if not exist "extracted\LinuxLoader.efi" (
+  echo ERROR: extractfv produced no LinuxLoader.efi
+  goto :fail
+)
+move /Y "extracted\LinuxLoader.efi" "ABL_original.efi" >nul
+if errorlevel 1 (
+  echo ERROR: Cannot save ABL_original.efi.
+  goto :fail
+)
+"bin\patch_abl.exe" "ABL_original.efi" "efisp\boot.efi" > "patch_log.txt" 2>&1
+if errorlevel 1 (
+  type "patch_log.txt"
+  if exist "efisp\boot.efi" del /q "efisp\boot.efi"
+  echo ERROR: patch_abl failed
+  goto :fail
+)
+type "patch_log.txt"
+if not exist "efisp\boot.efi" (
   echo ERROR: patch_abl produced no efisp/boot.efi
-  exit /b 1
+  goto :fail
 )
 
-set GBL_OK=yes
-findstr /C:"Warning: Failed to patch ABL GBL" patch_log.txt >nul && (
-  set GBL_OK=no
+set "GBL_OK=yes"
+findstr /C:"Warning: Failed to patch ABL GBL" "patch_log.txt" >nul && (
+  set "GBL_OK=no"
   echo.
-  echo WARNING: No GBL exploit found in this ABL (Failed to patch ABL GBL).
+  echo WARNING: No GBL exploit found in this ABL ^(Failed to patch ABL GBL^).
   echo efisp/boot.efi is still produced and valid, but the abl partition must be
   echo downgraded to an older ABL with the GBL vulnerability before booting.
   echo 警告：此 ABL 中未找到 GBL 漏洞（Failed to patch ABL GBL）。
@@ -35,23 +65,23 @@ findstr /C:"Warning: Failed to patch ABL GBL" patch_log.txt >nul && (
 echo.
 echo ========================================
 echo Patched. Outputs:
-echo   efisp/boot.efi     - cracked ABL loader (fake re-lock), the ANDROID boot entry
-echo   efisp/BOOTENTRIES  - boot entry list (includes the tools submenu)
-echo   efisp/tools/       - tools submenu (Reboot / BL / ARB tools)
-echo   BDS.efi            - superfastboot BDS (flash raw to the efisp partition)
-echo   ABL_original.efi   - original unpatched loader (for analysis; do NOT flash)
+echo   efisp/boot.efi     - cracked ABL loader ^(fake re-lock^), the ANDROID boot entry
+echo   efisp/BOOTENTRIES  - boot entry list ^(includes the tools submenu^)
+echo   efisp/tools/       - tools submenu ^(Reboot / BL / ARB tools^)
+echo   BDS.efi            - superfastboot BDS ^(flash raw to the efisp partition^)
+echo   ABL_original.efi   - original unpatched loader ^(for analysis; do NOT flash^)
 echo.
 echo Note: the toolkit is manual-install only; superfb does not provide automated
 echo installation for toolkit users.
 echo.
-echo ---- Manual install flow (English) ----
+echo ---- Manual install flow ^(English^) ----
 echo 1. Copy the efisp/ folder to the persist boot root:
 echo      cp -r efisp/. /mnt/vendor/persist/efisp/
-echo    (create /mnt/vendor/persist/efisp first if needed, e.g. via MT Manager)
+echo    ^(create /mnt/vendor/persist/efisp first if needed, e.g. via MT Manager^)
 echo 2. sync
 if "%GBL_OK%"=="no" (
   echo 3. Downgrade the abl partition to an older ABL with the GBL vulnerability
-  echo    (efisp/boot.efi and the abl partition do not need to match versions)
+  echo    ^(efisp/boot.efi and the abl partition do not need to match versions^)
   echo 4. Flash BDS.efi to the efisp partition:
   echo      dd if=BDS.efi of=/dev/block/by-name/efisp bs=4M
 ) else (
@@ -59,7 +89,7 @@ if "%GBL_OK%"=="no" (
   echo      dd if=BDS.efi of=/dev/block/by-name/efisp bs=4M
 )
 echo.
-echo ---- 手动安装步骤 (中文) ----
+echo ---- 手动安装步骤 ^(中文^) ----
 echo 1. 将 efisp/ 文件夹复制到 persist 启动根目录：
 echo      cp -r efisp/. /mnt/vendor/persist/efisp/
 echo    （如不存在请先创建 /mnt/vendor/persist/efisp，例如用 MT 管理器）
@@ -74,3 +104,12 @@ if "%GBL_OK%"=="no" (
   echo      dd if=BDS.efi of=/dev/block/by-name/efisp bs=4M
 )
 echo ========================================
+popd
+exit /b 0
+
+:cleanup_failed
+echo ERROR: Cannot remove previous output files. Check file permissions.
+
+:fail
+popd
+exit /b 1

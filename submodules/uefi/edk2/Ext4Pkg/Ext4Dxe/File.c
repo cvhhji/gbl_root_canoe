@@ -10,29 +10,29 @@
 #include <Guid/FileInfo.h>
 #include <Guid/FileSystemInfo.h>
 
-/**
-   Duplicates a file structure.
 
-   @param[in]        Original    Pointer to the original file.
 
-   @return Pointer to the new file structure.
- */
+
+
+
+
+
 STATIC
 EXT4_FILE *
 Ext4DuplicateFile (
   IN CONST EXT4_FILE *Original
   );
 
-/**
-   Gets the next path segment.
 
-   @param[in]        Path        Pointer to the rest of the path.
-   @param[out]       PathSegment Pointer to the buffer that will hold the path segment.
-                                 Note: It's necessarily EXT4_NAME_MAX +1 long.
-   @param[out]       Length      Pointer to the UINTN that will hold the length of the path segment.
 
-   @retval !EFI_SUCCESS          The path segment is too large(> EXT4_NAME_MAX).
- */
+
+
+
+
+
+
+
+
 STATIC
 EFI_STATUS
 GetPathSegment (
@@ -42,7 +42,7 @@ GetPathSegment (
   CONST CHAR16  *Start = Path;
   CONST CHAR16  *End   = Path;
 
-  // The path segment ends on a backslash or a null terminator
+
   for( ; *End != L'\0' && *End != L'\\'; End++) {
   }
 
@@ -96,7 +96,7 @@ Ext4Open (
   Level     = 0;
 
   DEBUG ((EFI_D_INFO, "[ext4] Ext4Open %s\n", FileName));
-  // If the path starts with a backslash, we treat the root directory as the base directory
+
   if(FileName[0] == L'\\') {
     FileName++;
     Current = Partition->Root;
@@ -108,7 +108,7 @@ Ext4Open (
     EXT4_FILE   *File;
     EFI_STATUS  Status;
 
-    // Discard leading path separators
+
     while(FileName[0] == L'\\') {
       FileName++;
     }
@@ -117,7 +117,7 @@ Ext4Open (
       return EFI_BUFFER_TOO_SMALL;
     }
 
-    // Reached the end of the path
+
     if(Length == 0) {
       break;
     }
@@ -126,11 +126,11 @@ Ext4Open (
 
     DEBUG ((EFI_D_INFO, "[ext4] Opening %s\n", PathSegment));
 
-    // TODO: We should look at the execute bit for permission checking on directory lookups
-    // ^^ This would require a better knowledge of the path itself since we would need to know whether or not
-    // we're the last token.
 
-    // TODO: Symlinks?
+
+
+
+
 
     if (!Ext4FileIsDir (Current)) {
       return EFI_INVALID_PARAMETER;
@@ -141,19 +141,19 @@ Ext4Open (
     if(EFI_ERROR (Status) && Status != EFI_NOT_FOUND) {
       return Status;
     } else if(Status == EFI_NOT_FOUND) {
-      // TODO: Handle file creation
+
       return Status;
     }
 
-    // Check if this is a valid file to open in EFI
+
     if(!Ext4FileIsOpenable (File)) {
       Ext4CloseInternal (File);
-      // TODO: What status should we return?
+
       return EFI_ACCESS_DENIED;
     }
 
     if(Level != 0) {
-      // Careful not to close the base directory
+
       Ext4CloseInternal (Current);
     }
 
@@ -163,7 +163,7 @@ Ext4Open (
   }
 
   if (Level == 0) {
-    // We opened the base directory again, so we need to duplicate the file structure
+
     Current = Ext4DuplicateFile (Current);
     if (Current == NULL) {
       return EFI_OUT_OF_RESOURCES;
@@ -190,13 +190,13 @@ Ext4Close (
   return Ext4CloseInternal ((EXT4_FILE *)This);
 }
 
-/**
-   Closes a file.
 
-   @param[in]        File        Pointer to the file.
 
-   @return Status of the closing of the file.
- */
+
+
+
+
+
 EFI_STATUS
 Ext4CloseInternal (
   IN EXT4_FILE *File
@@ -219,7 +219,7 @@ Ext4Delete (
   IN EFI_FILE_PROTOCOL  *This
   )
 {
-  // TODO: When we add write support
+
   Ext4Close (This);
   return EFI_WARN_DELETE_FAILURE;
 }
@@ -277,7 +277,7 @@ Ext4WriteFile (
     return EFI_ACCESS_DENIED;
   }
 
-  // TODO: Add write support
+
   return EFI_WRITE_PROTECTED;
 }
 
@@ -308,12 +308,12 @@ Ext4SetPosition (
 {
   EXT4_FILE  *File = (EXT4_FILE *)This;
 
-  // Only seeks to 0 (so it resets the ReadDir operation) are allowed
+
   if(Ext4FileIsDir (File) && Position != 0) {
     return EFI_UNSUPPORTED;
   }
 
-  // -1 (0xffffff.......) seeks to the end of the file
+
   if(Position == (UINT64)- 1) {
     Position = EXT4_INODE_SIZE (File->Inode);
   }
@@ -323,21 +323,21 @@ Ext4SetPosition (
   return EFI_SUCCESS;
 }
 
-/**
-   Retrieves information about the file and stores it in the EFI_FILE_INFO format.
 
-   @param[in]      File           Pointer to an opened file.
-   @param[out]     Info           Pointer to a EFI_FILE_INFO.
-   @param[in out]  BufferSize     Pointer to the buffer size
 
-   @return Status of the file information request.
-*/
+
+
+
+
+
+
+
 EFI_STATUS
 Ext4GetFileInfo (
   IN EXT4_FILE *File, OUT EFI_FILE_INFO *Info, IN OUT UINTN *BufferSize
   )
 {
-  // TODO: Get a way to set the directory entry for SetFileInfo
+
   UINTN  FileNameLen  = StrLen (File->FileName);
   UINTN  FileNameSize = StrSize (File->FileName);
 
@@ -365,22 +365,22 @@ Ext4GetFileInfo (
   return StrCpyS (Info->FileName, FileNameLen + 1, File->FileName);
 }
 
-/**
-   Retrieves information about the filesystem and stores it in the EFI_FILE_SYSTEM_INFO format.
 
-   @param[in]      File           Pointer to an opened file.
-   @param[out]     Info           Pointer to a EFI_FILE_SYSTEM_INFO.
-   @param[in out]  BufferSize     Pointer to the buffer size
 
-   @return Status of the file information request.
-*/
+
+
+
+
+
+
+
 STATIC
 EFI_STATUS
 Ext4GetFilesystemInfo (
   IN EXT4_PARTITION *Part, OUT EFI_FILE_SYSTEM_INFO *Info, IN OUT UINTN *BufferSize
   )
 {
-  // Length of s_volume_name + null terminator
+
   CHAR16         VolumeName[16 + 1];
   UINTN          VolNameLength;
   EFI_STATUS     Status;
@@ -390,7 +390,7 @@ Ext4GetFilesystemInfo (
 
   VolNameLength = 0;
 
-  // s_volume_name is only valid on dynamic revision; old filesystems don't support this
+
   if(Part->SuperBlock.s_rev_level == EXT4_DYNAMIC_REV) {
     Status = AsciiStrnToUnicodeStrS (
                (CONST CHAR8 *)Part->SuperBlock.s_volume_name,
@@ -452,13 +452,13 @@ Ext4GetInfo (
   return EFI_UNSUPPORTED;
 }
 
-/**
-   Duplicates a file structure.
 
-   @param[in]        Original    Pointer to the original file.
 
-   @return Pointer to the new file structure.
- */
+
+
+
+
+
 STATIC
 EXT4_FILE *
 Ext4DuplicateFile (
@@ -495,7 +495,7 @@ Ext4DuplicateFile (
   File->Position = 0;
   Ext4SetupFile (File, Partition);
   File->InodeNum = Original->InodeNum;
-  File->OpenMode = 0; // Will be filled by other code
+  File->OpenMode = 0;
 
   if (!Ext4InitExtentsMap (File)) {
     FreePool (File->FileName);

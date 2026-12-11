@@ -30,10 +30,16 @@ target_toolkit_android:
 dev_target_extract_and_patch:
 	cd dev_targets/extract_and_patch && make patch
 
-# tools not dependency of main project, build separately
+
 tools_vbmetafixer_linux:
 	cd tools/vbmetafixer && make build
 tools_vbmetafixer_windows:
 	cd tools/vbmetafixer && make build_windows
 tools_vbmetafixer_android:
 	cd tools/vbmetafixer && make build_android
+
+target_android_app_payload:
+	$(MAKE) -C tools/app_payload export
+
+tools_fastboot_auth:
+	$(MAKE) -C tools/fastboot_auth

@@ -1,5 +1,10 @@
 #!/system/bin/sh
 
+umask 077
+. "$MODPATH/bin/operation_lock.sh" || abort "Missing operation lock"
+efi_operation_acquire || abort "Another boot component operation is running"
+trap efi_operation_release EXIT
+
 export KSU_MODULE=${KSU_MODULE:-fake_bl_efisp}
 
 read_volume_key() {
@@ -258,6 +263,9 @@ if [ "$EXTRA_PATCH_MODE" = "vendor_boot" ]; then
 
 fi
 
+if grep -q ' /mnt/vendor/persist ' /proc/mounts && [ -s /mnt/vendor/persist/efisp/boot.efi ]; then
+  ui_print "Existing boot.efi detected; keeping installed boot components"
+else
 ui_print ""
 ui_print "$T_OPT_MENU"
 ui_print "$T_STOCK_ABL_ASK (abl$current_slot_suffix)"
@@ -421,5 +429,17 @@ while true; do
     break
   fi
 done
+
+fi
+
+if grep -q ' /mnt/vendor/persist ' /proc/mounts && [ -s /mnt/vendor/persist/efisp/boot.efi ]; then
+  if [ -e "$EFISP_DIR/settings.fat" ]; then
+    "$MODPATH/bin/hawi_image" check-settings "$EFISP_DIR/settings.fat" || abort "Invalid settings file; original retained"
+  else
+    "$MODPATH/bin/hawi_image" settings "$RUNTIME_DIR/settings.fat" &&
+      mv "$RUNTIME_DIR/settings.fat" "$EFISP_DIR/settings.fat" || abort "Cannot create settings file"
+  fi
+  [ -s "$EFISP_DIR/MENU.ID" ] || cat /proc/sys/kernel/random/uuid >"$EFISP_DIR/MENU.ID" || abort "Cannot initialize menu settings"
+fi
 
 rm -rf "$MODPATH/ablrepo"

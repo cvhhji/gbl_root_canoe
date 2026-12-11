@@ -206,7 +206,7 @@ GetStorageHandle (INT32 Lun, HandleInfo *BlockIoHandle, UINT32 *MaxHandles)
   EFI_STATUS Status = EFI_INVALID_PARAMETER;
   UINT32 Attribs = 0;
   PartiSelectFilter HandleFilter;
-  // UFS LUN GUIDs
+
   EFI_GUID LunGuids[] = {
       gEfiUfsLU0Guid, gEfiUfsLU1Guid, gEfiUfsLU2Guid, gEfiUfsLU3Guid,
       gEfiUfsLU4Guid, gEfiUfsLU5Guid, gEfiUfsLU6Guid, gEfiUfsLU7Guid,
@@ -280,7 +280,7 @@ UINT64 GetPartitionSize (EFI_BLOCK_IO_PROTOCOL *BlockIo)
   return  PartitionSize;
 }
 
-VOID UpdatePartitionAttributes (UINT32 UpdateType)
+EFI_STATUS UpdatePartitionAttributes (UINT32 UpdateType)
 {
   UINT32 BlkSz;
   UINT8 *GptHdr = NULL;
@@ -297,7 +297,7 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
   UINT32 HdrSz = GPT_HEADER_SIZE;
   UINT64 DeviceDensity;
   UINT64 CardSizeSec;
-  EFI_STATUS Status;
+  EFI_STATUS Status = EFI_SUCCESS;
   INT32 Lun;
   EFI_BLOCK_IO_PROTOCOL *BlockIo = NULL;
   HandleInfo BlockIoHandle[MAX_HANDLEINF_LST_SIZE];
@@ -305,14 +305,25 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
   CHAR8 BootDeviceType[BOOT_DEV_NAME_SIZE_MAX];
   UINT32 PartEntriesblocks = 0;
   BOOLEAN SkipUpdation;
+  BOOLEAN PendingGuidUpdates[MAX_NUM_PARTITIONS];
+  BOOLEAN PendingAttributeUpdates[MAX_NUM_PARTITIONS];
   UINT64 Attr;
   struct PartitionEntry *InMemPtnEnt;
 
-  /* The PtnEntries is the same as PtnEntriesBak by default
-   *  It needs to update attributes or GUID when PtnEntries is changed
-   */
+
+
+
+
+
+
+  gBS->SetMem (PendingGuidUpdates, sizeof (PendingGuidUpdates), 0);
+  gBS->SetMem (PendingAttributeUpdates, sizeof (PendingAttributeUpdates), 0);
+
+
+
+
   if (!IsUpdatePartitionAttributes ()) {
-    return;
+    return EFI_SUCCESS;
   }
 
   GetRootDeviceType (BootDeviceType, BOOT_DEV_NAME_SIZE_MAX);
@@ -325,17 +336,17 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
       Status = GetStorageHandle (Lun, BlockIoHandle, &MaxHandles);
     } else if (!AsciiStrnCmp (BootDeviceType, "NAND", AsciiStrLen ("NAND"))) {
       DEBUG ((EFI_D_ERROR, "Skip setting if boot device type is NAND\n"));
-      return;
+      return EFI_UNSUPPORTED;
     } else {
       DEBUG ((EFI_D_ERROR, "Unsupported  boot device type\n"));
-      return;
+      return EFI_UNSUPPORTED;
     }
 
     if (Status != EFI_SUCCESS) {
       DEBUG ((EFI_D_ERROR,
               "Failed to get BlkIo for device. MaxHandles:%d - %r\n",
               MaxHandles, Status));
-      return;
+      return Status;
     }
     if (MaxHandles != 1) {
       DEBUG ((EFI_D_VERBOSE,
@@ -347,7 +358,7 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
     BlockIo = BlockIoHandle[0].BlkIo;
     DeviceDensity = GetPartitionSize (BlockIo);
     if (!DeviceDensity) {
-      return;
+      return EFI_BAD_BUFFER_SIZE;
     }
     BlkSz = BlockIo->Media->BlockSize;
     PartEntriesblocks = MAX_PARTITION_ENTRIES_SZ / BlkSz;
@@ -357,12 +368,12 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
     GptHdr = AllocateZeroPool (MaxGptPartEntrySzBytes);
     if (!GptHdr) {
       DEBUG ((EFI_D_ERROR, "Unable to Allocate Memory for GptHdr \n"));
-      return;
+      return EFI_OUT_OF_RESOURCES;
     }
 
     GptHdrPtr = GptHdr;
 
-    /* This loop iterates twice to update both primary and backup Gpt*/
+
     for (Iter = 0; Iter < 2;
          Iter++, (Offset = CardSizeSec - MaxGptPartEntrySzBytes / BlkSz)) {
       SkipUpdation = TRUE;
@@ -375,31 +386,31 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
       }
 
       if (Iter == 0x1) {
-        /* This is the back up GPT */
+
         Ptn_Entries = GptHdr;
         GptHdr = GptHdr + ((PartEntriesblocks)*BlkSz);
       } else
-        /* otherwise we are at the primary gpt */
+
         Ptn_Entries = GptHdr + BlkSz;
 
       PtnEntriesPtr = Ptn_Entries;
 
       for (i = 0; i < PartitionCount; i++) {
         InMemPtnEnt = (struct PartitionEntry *)PtnEntriesPtr;
-        /*If GUID is not present, then it is BlkIo Handle of the Lun. Skip*/
+
         if (!(PtnEntries[i].PartEntry.PartitionTypeGUID.Data1)) {
           DEBUG ((EFI_D_VERBOSE, " Skipping Lun:%d, i=%d\n", Lun, i));
           continue;
         }
 
         if (!AsciiStrnCmp (BootDeviceType, "UFS", AsciiStrLen ("UFS"))) {
-          /* Partition table is populated with entries from lun 0 to max lun.
-           * break out of the loop once we see the partition lun is > current
-           * lun */
+
+
+
           if (PtnEntries[i].lun > Lun)
             break;
-          /* Find the entry where the partition table for 'lun' starts and then
-           * update the attributes */
+
+
           if (PtnEntries[i].lun != Lun)
             continue;
         }
@@ -408,34 +419,28 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
           if (CompareMem (&InMemPtnEnt->PartEntry.PartitionTypeGUID,
               &PtnEntries[i].PartEntry.PartitionTypeGUID,
               sizeof (EFI_GUID))) {
-            /* Update the partition GUID values */
+
             gBS->CopyMem ((VOID *)PtnEntriesPtr,
                           (VOID *)&PtnEntries[i].PartEntry.PartitionTypeGUID,
                           GUID_SIZE);
-            /* Update the PtnEntriesBak for next comparison */
-            gBS->CopyMem (
-                        (VOID *)&PtnEntriesBak[i].PartEntry.PartitionTypeGUID,
-                        (VOID *)&PtnEntries[i].PartEntry.PartitionTypeGUID,
-                        GUID_SIZE);
+            PendingGuidUpdates[i] = TRUE;
             SkipUpdation = FALSE;
           }
         }
 
         if (UpdateType & PARTITION_ATTRIBUTES_MASK) {
-          /*  If GUID is not present, then it is back up GPT, update it
-           *  If GUID is present,  and the GUID is matched, update it
-           */
+
+
+
           if (!(InMemPtnEnt->PartEntry.PartitionTypeGUID.Data1) ||
               !CompareMem (&InMemPtnEnt->PartEntry.PartitionTypeGUID,
               &PtnEntries[i].PartEntry.PartitionTypeGUID,
               sizeof (EFI_GUID))) {
             if (Attr != PtnEntries[i].PartEntry.Attributes) {
-              /* Update the partition attributes */
+
               PUT_LONG_LONG (&PtnEntriesPtr[ATTRIBUTE_FLAG_OFFSET],
                               PtnEntries[i].PartEntry.Attributes);
-              /* Update the PtnEntriesBak for next comparison */
-              PtnEntriesBak[i].PartEntry.Attributes =
-                              PtnEntries[i].PartEntry.Attributes;
+              PendingAttributeUpdates[i] = TRUE;
               SkipUpdation = FALSE;
             }
           } else {
@@ -447,7 +452,7 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
           }
         }
 
-        /* point to the next partition entry */
+
         PtnEntriesPtr += PARTITION_ENTRY_SIZE;
       }
 
@@ -461,6 +466,7 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
         DEBUG ((EFI_D_ERROR,
                 "Invalid GPT header fields MaxPtnCount = %x, PtnEntrySz = %x\n",
                 MaxPtnCount, PtnEntrySz));
+        Status = EFI_BAD_BUFFER_SIZE;
         goto Exit;
       }
 
@@ -474,7 +480,7 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
 
       PUT_LONG (&GptHdr[PARTITION_CRC_OFFSET], CrcVal);
 
-      /*Write CRC to 0 before we calculate the crc of the GPT header*/
+
       CrcVal = 0;
       PUT_LONG (&GptHdr[HEADER_CRC_OFFSET], CrcVal);
 
@@ -488,13 +494,13 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
       PUT_LONG (&GptHdr[HEADER_CRC_OFFSET], CrcVal);
 
       if (Iter == 0x1)
-        /* Write the backup GPT header, which is at an offset of CardSizeSec -
-         * MaxGptPartEntrySzBytes/BlkSz in blocks*/
+
+
         Status =
             BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, Offset,
                                   MaxGptPartEntrySzBytes, (VOID *)Ptn_Entries);
       else
-        /* Write the primary GPT header, which is at an offset of BlkSz */
+
         Status = BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, Offset,
                                        MaxGptPartEntrySzBytes, (VOID *)GptHdr);
 
@@ -519,6 +525,21 @@ Exit:
     FreePool (GptHdrPtr);
     GptHdrPtr = NULL;
   }
+  if (Status == EFI_SUCCESS) {
+    for (i = 0; i < MAX_NUM_PARTITIONS; i++) {
+      if (PendingGuidUpdates[i]) {
+        gBS->CopyMem (
+            (VOID *)&PtnEntriesBak[i].PartEntry.PartitionTypeGUID,
+            (VOID *)&PtnEntries[i].PartEntry.PartitionTypeGUID,
+            GUID_SIZE);
+      }
+      if (PendingAttributeUpdates[i]) {
+        PtnEntriesBak[i].PartEntry.Attributes =
+            PtnEntries[i].PartEntry.Attributes;
+      }
+    }
+  }
+  return Status;
 }
 
 STATIC EFI_STATUS
@@ -591,7 +612,7 @@ EnumeratePartitions (VOID)
   PartiSelectFilter HandleFilter;
   UINT32 Attribs = 0;
   UINT32 i;
-  // UFS LUN GUIDs
+
   EFI_GUID LunGuids[] = {
       gEfiUfsLU0Guid, gEfiUfsLU1Guid, gEfiUfsLU2Guid, gEfiUfsLU3Guid,
       gEfiUfsLU4Guid, gEfiUfsLU5Guid, gEfiUfsLU6Guid, gEfiUfsLU7Guid,
@@ -602,7 +623,7 @@ EnumeratePartitions (VOID)
   GenericEnumeration = FALSE;
   gBS->SetMem ((VOID *)Ptable, (sizeof (struct StoragePartInfo) * MAX_LUNS), 0);
 
-  /* By default look for emmc partitions if not found look for UFS */
+
   Attribs |= BLK_IO_SEL_MATCH_ROOT_DEVICE;
 
   Ptable[0].MaxHandles = ARRAY_SIZE (Ptable[0].HandleInfoList);
@@ -617,10 +638,10 @@ EnumeratePartitions (VOID)
   Status =
       GetBlkIOHandles (Attribs, &HandleFilter, &Ptable[0].HandleInfoList[0],
                        &Ptable[0].MaxHandles);
-  /* For Emmc/NAND devices the Lun concept does not exist, we will always one
-   * lun and the lun number is '0'
-   * to have the partition selection implementation same acros
-   */
+
+
+
+
   if (Status == EFI_SUCCESS &&
       Ptable[0].MaxHandles > 0) {
     MaxLuns = 1;
@@ -654,12 +675,12 @@ EnumeratePartitions (VOID)
     MaxLuns = 1;
     return ValidateEnumeratedPartitions ();
   }
-  /* If the media is not emmc/nvme/spinor then look for UFS */
+
   else if (EFI_ERROR (Status) || Ptable[0].MaxHandles == 0) {
-    /* By default max 8 luns are supported but HW could be configured to use
-     * only few of them or all of them
-     * Based on the information read update the MaxLuns to reflect the max
-     * supported luns */
+
+
+
+
     for (i = 0; i < MAX_LUNS; i++) {
       Ptable[i].MaxHandles = ARRAY_SIZE (Ptable[i].HandleInfoList);
       HandleFilter.PartitionType = NULL;
@@ -669,9 +690,9 @@ EnumeratePartitions (VOID)
       Status =
           GetBlkIOHandles (Attribs, &HandleFilter, &Ptable[i].HandleInfoList[0],
                            &Ptable[i].MaxHandles);
-      /* If we fail to get block for a lun that means the lun is not configured
-       * and unsed, ignore the error
-       * and continue with the next Lun */
+
+
+
       if (EFI_ERROR (Status)) {
         DEBUG ((EFI_D_ERROR,
                 "Error getting block IO handle for %d lun, Lun may be unused\n",
@@ -696,7 +717,7 @@ PartitionVerifyMbrSignature (UINT32 Sz, UINT8 *Gpt)
     return FAILURE;
   }
 
-  /* Check for the signature */
+
   if ((Gpt[MBR_SIGNATURE] != MBR_SIGNATURE_BYTE_0) ||
       (Gpt[MBR_SIGNATURE + 1] != MBR_SIGNATURE_BYTE_1)) {
     DEBUG ((EFI_D_ERROR, "MBR signature do not match\n"));
@@ -709,7 +730,7 @@ UINT32
 PartitionVerifyMibibImage (UINT8 *Image)
 {
 
-  /* Check for the MIBIB Magic */
+
   if ((((UINT32 *)Image)[0] != MIBIB_MAGIC1) ||
       (((UINT32 *)Image)[1] != MIBIB_MAGIC2)) {
     DEBUG ((EFI_D_ERROR, "Mibib Magic do not match\n"));
@@ -741,7 +762,7 @@ PartitionGetType (UINT32 Sz, UINT8 *Gpt, UINT32 *Ptype)
 
   Ret = PartitionVerifyMbrSignature (Sz, Gpt);
   if (!Ret) {
-    /* MBR signature match, this coulb be MBR, MBR + EBR or GPT */
+
     Ret = MbrGetPartitionType (Sz, Gpt, Ptype);
     if (!Ret) {
       if (*Ptype == GPT_PROTECTIVE)
@@ -750,7 +771,7 @@ PartitionGetType (UINT32 Sz, UINT8 *Gpt, UINT32 *Ptype)
         *Ptype = PARTITION_TYPE_MBR;
     }
   } else {
-    /* This could be GPT back up */
+
     *Ptype = PARTITION_TYPE_GPT_BACKUP;
     Ret = SUCCESS;
   }
@@ -776,7 +797,7 @@ ParseGptHeader (struct GptHeaderData *GptHeader,
   }
 
   GptHeader->HeaderSz = GET_LWORD_FROM_BYTE (&GptBuffer[HEADER_SIZE_OFFSET]);
-  /* Validate the header size */
+
   if (GptHeader->HeaderSz < GPT_HEADER_SIZE) {
     DEBUG ((EFI_D_ERROR, "GPT Header size is too small: %u\n",
             GptHeader->HeaderSz));
@@ -789,8 +810,8 @@ ParseGptHeader (struct GptHeaderData *GptHeader,
   }
 
   CrcOrig = GET_LWORD_FROM_BYTE (&GptBuffer[HEADER_CRC_OFFSET]);
-  /* CRC value is computed by setting this field to 0, and computing the 32-bit
-   * CRC for HeaderSize bytes */
+
+
   CrcVal = 0;
   PUT_LONG (&GptBuffer[HEADER_CRC_OFFSET], CrcVal);
 
@@ -823,14 +844,14 @@ ParseGptHeader (struct GptHeaderData *GptHeader,
     }
   }
 
-  /* Check for first lba should be within valid range */
+
   if (GptHeader->FirstUsableLba > (DeviceDensity / BlkSz)) {
     DEBUG ((EFI_D_ERROR, "FirstUsableLba: %u out of Device capacity\n",
             GptHeader->FirstUsableLba));
     return FAILURE;
   }
 
-  /* Check for Last lba should be within valid range */
+
   if (GptHeader->LastUsableLba > (DeviceDensity / BlkSz)) {
     DEBUG ((EFI_D_ERROR, "LastUsableLba: %u out of device capacity\n",
             GptHeader->LastUsableLba));
@@ -850,7 +871,7 @@ ParseGptHeader (struct GptHeaderData *GptHeader,
     return FAILURE;
   }
 
-  /* Todo: Check CRC during reading partition table*/
+
   if (!FlashingGpt) {
   }
 
@@ -866,7 +887,7 @@ PatchGpt (UINT8 *Gpt,
 {
   UINT8 *PrimaryGptHeader;
   UINT8 *SecondaryGptHeader;
-  //define as 64 bit unsigned int
+
   UINT64 *LastPartitionEntry;
   UINT64 NumSectors;
   UINT32 Offset;
@@ -878,15 +899,15 @@ PatchGpt (UINT8 *Gpt,
   UINT32 PtnEntryBlks = (MAX_PARTITION_ENTRIES_SZ / BlkSz) + GPT_HDR_BLOCKS;
   NumSectors = DeviceDensity / BlkSz;
 
-  /* Update the primary and backup GPT header offset with the sector location */
+
   PrimaryGptHeader = (Gpt + BlkSz);
-  /* Patch primary GPT */
+
   PUT_LONG_LONG (PrimaryGptHeader + BACKUP_HEADER_OFFSET,
                  (UINT64) (NumSectors - 1));
   PUT_LONG_LONG (PrimaryGptHeader + LAST_USABLE_LBA_OFFSET,
                  (UINT64) (NumSectors - (PtnEntryBlks + 1)));
 
-  /* Patch Backup GPT */
+
   Offset = (2 * PartEntryArrSz);
   SecondaryGptHeader = Offset + BlkSz + PrimaryGptHeader;
   PUT_LONG_LONG (SecondaryGptHeader + PRIMARY_HEADER_OFFSET, (UINT64)1);
@@ -895,11 +916,11 @@ PatchGpt (UINT8 *Gpt,
   PUT_LONG_LONG (SecondaryGptHeader + PARTITION_ENTRIES_OFFSET,
                  (UINT64) (NumSectors - (PtnEntryBlks)));
 
-  /* Patch the last partition */
+
   LastPartitionEntry = (UINT64 *)
     (PrimaryGptHeader + BlkSz + TotalPart * PARTITION_ENTRY_SIZE);
 
-  //need check 128 bit for GUID
+
   while ((TotalPart < GptHeader->MaxPtCnt) &&
     ((*LastPartitionEntry != 0) ||
     (*(LastPartitionEntry + 1) != 0))) {
@@ -916,7 +937,7 @@ PatchGpt (UINT8 *Gpt,
   PUT_LONG_LONG (PrimaryGptHeader + BlkSz + LastPartOffset + PartEntryArrSz,
                  (UINT64) (NumSectors - (PtnEntryBlks + 1)));
 
-  /* Update CRC of the partition entry array for both headers */
+
   PartitionEntryArrStart = PrimaryGptHeader + BlkSz;
   Status = gBS->CalculateCrc32 (PartitionEntryArrStart,
                                 (GptHeader->MaxPtCnt * GptHeader->PartEntrySz),
@@ -938,7 +959,7 @@ PatchGpt (UINT8 *Gpt,
   }
   PUT_LONG (SecondaryGptHeader + PARTITION_CRC_OFFSET, CrcVal);
 
-  /* Clear Header CRC field values & recalculate */
+
   PUT_LONG (PrimaryGptHeader + HEADER_CRC_OFFSET, 0);
   Status = gBS->CalculateCrc32 (PrimaryGptHeader, GPT_HEADER_SIZE, &CrcVal);
   if (EFI_ERROR (Status)) {
@@ -989,11 +1010,11 @@ WriteGpt (INT32 Lun, UINT32 Sz, UINT8 *Gpt)
   }
   BlkSz = BlockIo->Media->BlockSize;
 
-  /* Verity that passed block has valid GPT primary header
-     * Sz is from mNumDataBytes and it will check at CmdDownload
-     * if it is mNumDataBytes > MaxDownLoadSize it will fail early and
-     * will not cause any oob
-     */
+
+
+
+
+
   if (Sz <= BlkSz * 2) {
     DEBUG ((EFI_D_ERROR, "Gpt Image size is invalid!\n"));
     return FAILURE;
@@ -1005,13 +1026,13 @@ WriteGpt (INT32 Lun, UINT32 Sz, UINT8 *Gpt)
     return Ret;
   }
 
-  /* Check if a valid back up GPT is present */
+
   PartEntryArrSz = GptHeader.PartEntrySz * GptHeader.MaxPtCnt;
   if (PartEntryArrSz < MIN_PARTITION_ARRAY_SIZE)
     PartEntryArrSz = MIN_PARTITION_ARRAY_SIZE;
 
-  /* Back up partition is stored in the reverse order with back GPT, followed by
-   * part entries, find the offset to back up GPT */
+
+
   Offset = (2 * PartEntryArrSz);
   if (Sz < (Offset + (BlkSz * 3))) {
     DEBUG ((EFI_D_ERROR, "Gpt Image size is invalid!!\n"));
@@ -1031,14 +1052,14 @@ WriteGpt (INT32 Lun, UINT32 Sz, UINT8 *Gpt)
     DEBUG ((EFI_D_ERROR, "Failed to patch GPT\n"));
     return Ret;
   }
-  /* Erase the entire card */
+
   Status = ErasePartition (BlockIo, BlockIoHandle[0].Handle);
   if (Status != EFI_SUCCESS) {
     DEBUG ((EFI_D_ERROR, "Error erasing the storage device: %r\n", Status));
     return FAILURE;
   }
 
-  /* write the protective MBR */
+
   Status = BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, 0, BlkSz,
                                  (VOID *)Gpt);
   if (EFI_ERROR (Status)) {
@@ -1046,7 +1067,7 @@ WriteGpt (INT32 Lun, UINT32 Sz, UINT8 *Gpt)
     return FAILURE;
   }
 
-  /* Write the primary GPT header, which is at an offset of BlkSz */
+
   Status = BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, 1, BlkSz,
                                  (VOID *)PrimaryGptHdr);
   if (EFI_ERROR (Status)) {
@@ -1054,7 +1075,7 @@ WriteGpt (INT32 Lun, UINT32 Sz, UINT8 *Gpt)
     return FAILURE;
   }
 
-  /* Write the back up GPT header */
+
   BackUpGptLba = GET_LLWORD_FROM_BYTE (&PrimaryGptHdr[BACKUP_HEADER_OFFSET]);
   Status = BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, BackUpGptLba,
                                  BlkSz, (VOID *)SecondaryGptHdr);
@@ -1063,7 +1084,7 @@ WriteGpt (INT32 Lun, UINT32 Sz, UINT8 *Gpt)
     return FAILURE;
   }
 
-  /* write Partition Entries for primary partition table*/
+
   PartEntryArrSt = PrimaryGptHdr + BlkSz;
   PartitionEntryLba =
       GET_LLWORD_FROM_BYTE (&PrimaryGptHdr[PARTITION_ENTRIES_OFFSET]);
@@ -1077,7 +1098,7 @@ WriteGpt (INT32 Lun, UINT32 Sz, UINT8 *Gpt)
     return FAILURE;
   }
 
-  /* write Partition Entries for secondary partition table*/
+
   PartEntryArrSt = PrimaryGptHdr + BlkSz + PartEntryArrSz;
   PartitionEntryLba =
       GET_LLWORD_FROM_BYTE (&SecondaryGptHdr[PARTITION_ENTRIES_OFFSET]);
@@ -1116,7 +1137,7 @@ UpdatePartitionTable (UINT8 *GptImage,
   UINT32 Ptype;
   UINT32 Ret;
 
-  /* Check if the partition type is GPT */
+
   Ret = PartitionGetType (Sz, GptImage, &Ptype);
   if (Ret != 0) {
     DEBUG (

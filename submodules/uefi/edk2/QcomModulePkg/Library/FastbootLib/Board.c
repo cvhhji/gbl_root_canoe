@@ -64,6 +64,7 @@
  */
 
 #include "AutoGen.h"
+#include "UsbSerial.h"
 #include <Board.h>
 #include <Protocol/EFICardInfo.h>
 #include <Protocol/EFIPlatformInfoTypes.h>
@@ -342,18 +343,18 @@ GetPmicInfo (UINT32 PmicDeviceIndex,
   return Status;
 }
 
-/**
- Device Handler Info
 
- @param[out]     HndlInfo  : Pointer to array of HandleInfo structures
-                               in which the output is returned.
- @param[in, out] MaxHandles  : On input, max number of handle structures
-                               the buffer can hold, On output, the number
-                               of handle structures returned.
- @param[in]      Type        : Device Type : UNKNOWN, UFS, EMMC, NAND, NVME,
-                                             VBLK
- @retval         EFI_STATUS  : Return Success on getting Handler Info
- **/
+
+
+
+
+
+
+
+
+
+
+
 
 STATIC EFI_STATUS
 GetDeviceHandleInfo (VOID *HndlInfo, UINT32 MaxHandles, MemCardType Type)
@@ -379,16 +380,16 @@ GetDeviceHandleInfo (VOID *HndlInfo, UINT32 MaxHandles, MemCardType Type)
   return Status;
 }
 
-/**
- Return a device type
- @retval         Device type : UNKNOWN | UFS | EMMC | NAND | NVME | VBLK
- **/
 
-/**
- Return a device type
- @retval         Device type : UNKNOWN | UFS | EMMC | NAND | NVME | VBLK
-                               default is UNKNOWN
- **/
+
+
+
+
+
+
+
+
+
 
 MemCardType
 CheckRootDeviceType (VOID)
@@ -397,11 +398,11 @@ CheckRootDeviceType (VOID)
   return UFS;
 }
 
-/**
- Get device type
- @param[out]  StrDeviceType  : Pointer to array of device type string.
- @param[in]   Len            : The size of the device type string
- **/
+
+
+
+
+
 VOID
 GetRootDeviceType (CHAR8 *StrDeviceType, UINT32 Len)
 {
@@ -411,10 +412,10 @@ GetRootDeviceType (CHAR8 *StrDeviceType, UINT32 Len)
   AsciiSPrint (StrDeviceType, Len, "%a", DeviceType[Type]);
 }
 
-/**
- Get device page size
- @param[out]  PageSize  : Pointer to the page size.
- **/
+
+
+
+
 VOID
 GetPageSize (UINT32 *PageSize)
 {
@@ -609,7 +610,7 @@ GetMemCardInfo (VOID **MemCardInfo)
   UINT32 MediaSignature = 0;
   BOOLEAN RemovableMedia = FALSE;
 
-  // Locate all instances of MemCardInfoProtocol
+
   Status = gBS->LocateHandleBuffer (ByProtocol,
     &gEfiMemCardInfoProtocolGuid, NULL, &NumHandles, &Handles);
   if (EFI_ERROR (Status) ||
@@ -656,22 +657,17 @@ GetMemCardInfo (VOID **MemCardInfo)
     }
   }
 
-  // free the buffer for the handles
+
   gBS->FreePool (Handles);
   return Status;
 }
-const CHAR8 * hardcodesn= "0000000000000000";
 EFI_STATUS
 BoardSerialNum (CHAR8 *StrSerialNum, UINT32 Len)
 {
-  for (UINT32 i = 0; i < Len - 1 && hardcodesn[i] != '\0'; i++) {
-    StrSerialNum[i] = hardcodesn[i];
-  }
-  StrSerialNum[Len - 1] = '\0';
-  return EFI_SUCCESS;
+  return SfbUsbSerial (StrSerialNum, Len);
 }
 
-/* Helper APIs for device tree selection */
+
 UINT32 BoardPlatformRawChipId (VOID)
 {
   return platform_board_info.RawChipId;

@@ -29,18 +29,18 @@
 
 #ifndef __FASTBOOT_MAIN_H__
 #define __FASTBOOT_MAIN_H__
-/* USB Endpoint Direction
- * OUT: Transfer from the host
- * IN: Transfer to the host
- */
+
+
+
+
 #define USB_ENDPOINT_DIRECTION_OUT 0
 #define USB_ENDPOINT_DIRECTION_IN 1
 
-/* Get ep and dir from EndpointIndex
- * EpAddress contains information about EP as below:
- * 0 .. 3b --> EP number
- * 7b --> Ep direction
- *///ablbuild/edk2_fB/QcomModulePkg/Include/Protocol/EFIUsbDevice.h
+
+
+
+
+
 #include <Protocol/EFIUsbDevice.h>
 #define USB_INDEX_TO_EP(index) ((index)&0xf)
 #define USB_INDEX_TO_EPDIR(index)                                              \
@@ -57,4 +57,11 @@ FastbootDeviceData *GetFastbootDeviceData (VOID);
 EFI_STATUS HandleUsbEvents (VOID);
 EFI_STATUS FastbootUsbDeviceStop (VOID);
 EFI_STATUS FastbootInitialize (VOID);
+
+
+
+
+
+
+VOID FastbootRequestExitToMenu (VOID);
 #endif

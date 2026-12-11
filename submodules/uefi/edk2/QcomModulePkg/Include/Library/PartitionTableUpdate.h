@@ -103,7 +103,7 @@ typedef enum {
 #define MIBIB_MAGIC1 0xFE569FAC
 #define MIBIB_MAGIC2 0xCD7F127A
 
-/* GPT Signature should be 0x5452415020494645 */
+
 #define GPT_SIGNATURE_1 0x54524150
 #define GPT_SIGNATURE_2 0x20494645
 #define GPT_HEADER_SIZE 92
@@ -111,7 +111,7 @@ typedef enum {
 #define GPT_PART_ENTRY_SIZE 128
 #define MAX_GPT_NAME_SIZE 72
 
-/* GPT Offsets */
+
 #define HEADER_SIZE_OFFSET 12
 #define HEADER_CRC_OFFSET 16
 #define PRIMARY_HEADER_OFFSET 24
@@ -128,13 +128,13 @@ typedef enum {
 
 #define PARTITION_ENTRY_SIZE 128
 #define PART_ATT_READONLY_OFFSET 60
-/*
-The attributes like Priority, Active bit,
-Max retry count, Success bit and Unabootable bits will be
-stored in attributes filed of the each partition in partition
-table in the respective position mentioned below.
-*/
-/* Partition Attribute fields*/
+
+
+
+
+
+
+
 #define PART_ATT_PRIORITY_BIT 48
 #define PART_ATT_ACTIVE_BIT 50
 #define PART_ATT_MAX_RETRY_CNT_BIT 51
@@ -158,7 +158,7 @@ table in the respective position mentioned below.
 #define PRIMARY_HDR_LBA 0x1
 #define BOOT_PART_SIZE 32
 
-/*Slot specific macros*/
+
 #define MAX_SLOT_SUFFIX_SZ 3
 #define MIN_SLOTS 1
 #define MAX_SLOTS 2
@@ -248,7 +248,7 @@ PartitionHasMultiSlot (CONST CHAR16 *Pname);
 EFI_STATUS EnumeratePartitions (VOID);
 BOOLEAN PartitionUsesGenericEnumeration (VOID);
 VOID UpdatePartitionEntries (VOID);
-VOID UpdatePartitionAttributes (UINT32 UpdateType);
+EFI_STATUS UpdatePartitionAttributes (UINT32 UpdateType);
 VOID FindPtnActiveSlot (VOID);
 EFI_STATUS
 FindBootableSlot (Slot *BootableSlot);

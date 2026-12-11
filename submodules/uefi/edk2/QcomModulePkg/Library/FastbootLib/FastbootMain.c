@@ -202,7 +202,12 @@ STATIC EFI_STATUS FastbootUsbDeviceStart (VOID)
     return Status;
   }
 
-  BuildDefaultDescriptors (&DevDesc, &Descriptors, &SSDevDesc, &SSDescriptors);
+
+  Status = BuildDefaultDescriptors (&DevDesc, &Descriptors, &SSDevDesc, &SSDescriptors);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_ERROR, "Fastboot USB identity or descriptors unavailable: %r\n", Status));
+    return Status;
+  }
   UsbSpeedDataSize = sizeof (UsbMaxSupportSpeed);
   Status = gRT->GetVariable ((CHAR16 *)L"UsbfnMaxSpeed",
                              &gQcomTokenSpaceGuid,
@@ -386,6 +391,17 @@ STATIC CONST CHAR16 *mFbActionRow[FB_ACTION_ROWS] = {
   L"Back",
 };
 STATIC UINTN mFbActionCursor = FB_ACTION_ROWS - 1;
+STATIC BOOLEAN mFbExitToMenu = FALSE;
+
+VOID
+FastbootRequestExitToMenu (VOID)
+{
+  mFbExitToMenu = TRUE;
+}
+
+#define FB_ATTR_NORMAL    EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK)
+#define FB_ATTR_SELECTED  EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY)
+#define FB_ATTR_TITLE     EFI_TEXT_ATTR (EFI_WHITE, EFI_BLACK)
 
 typedef enum {
   FbActionNone = 0,
@@ -469,12 +485,20 @@ EFI_STATUS FastbootInitialize (VOID)
   gBS->Stall (1000000);
   gST->ConIn->Reset (gST->ConIn, FALSE);
   mFbActionCursor = FB_ACTION_ROWS - 1;
+  mFbExitToMenu = FALSE;
   FastbootDrawModeScreen ();
 
   while (1) {
     Status = HandleUsbEvents ();
     if (EFI_ERROR (Status) && (Status != EFI_ABORTED)) {
       DEBUG ((EFI_D_ERROR, "Error, failed to handle USB event\n"));
+      break;
+    }
+
+
+    if (mFbExitToMenu) {
+      mFbExitToMenu = FALSE;
+      FastbootShowActionScreen (L"Returning to Boot Menu...");
       break;
     }
 

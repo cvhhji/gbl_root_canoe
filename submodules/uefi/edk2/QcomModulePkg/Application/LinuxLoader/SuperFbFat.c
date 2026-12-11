@@ -1,16 +1,10 @@
 /*
- * Embedded FAT stack for the super-fastboot boot menu.
- *
- * EnhancedFatDxe, DiskIoDxe and the English Unicode Collation driver are linked
- * into this application as static libraries. Their entry points are invoked
- * here by hand rather than by the DXE dispatcher, then a connection pass lets
- * them bind to whatever Block I/O handles the platform published.
- *
  * Copyright (c) 2026, contributors to the canoe ABL tree.
  * SPDX-License-Identifier: BSD-3-Clause
  */
-
 #include "SuperFbMenu.h"
+#include <Library/SfbConfigStore.h>
+#include <Library/PartitionTableUpdate.h>
 
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -27,13 +21,8 @@
 #include <Protocol/PciIo.h>
 #include <Protocol/Usb2HostController.h>
 
-/* Keeps the translation unit legal when the feature is compiled out. */
 CONST CHAR8 *gSfbFatModuleTag = "SuperFbFat";
 
-/*
- * Entry points of the statically linked drivers. Declared locally because the
- * headers that carry them are module-private to their own packages.
- */
 EFI_STATUS
 EFIAPI
 InitializeUnicodeCollationEng (IN EFI_HANDLE       ImageHandle,
@@ -54,12 +43,6 @@ EFIAPI
 Ext4EntryPoint (IN EFI_HANDLE       ImageHandle,
                 IN EFI_SYSTEM_TABLE *SystemTable);
 
-/*
- * Both driver entry points install their EFI_DRIVER_BINDING_PROTOCOL onto the
- * handle they are handed, and a handle can only carry one of those. They also
- * ASSERT on failure, and this product builds with ASSERT_DEADLOOP enabled, so
- * each driver has to be given a private handle of its own.
- */
 STATIC EFI_GUID mSfbDriverTagGuid = {
   0x7b41c0de, 0x2f95, 0x4a18,
   { 0x9c, 0x6d, 0x3e, 0x08, 0xb7, 0x52, 0xd1, 0x64 }
@@ -78,16 +61,6 @@ SfbCreateDriverHandle (OUT EFI_HANDLE *Handle)
                                         NULL);
 }
 
-/*
- * Recursively connect every controller in the system.
- *
- * The fastboot-only boot path skips the BDS "connect all" pass, so on this
- * platform whole device stacks are left dispatched-but-unconnected. Most of
- * them do not matter here, but the USB host storage chain does: this platform's
- * firmware carries the Qualcomm USB host bring-up (UsbConfigDxe), the XHCI
- * PCI-emulation shim, XhciDxe, UsbBusDxe and UsbMassStorageDxe, but nothing in
- * the fastboot path ever connects them, so an attached USB drive never appears.
- */
 VOID
 SfbConnectAll (VOID)
 {
@@ -95,7 +68,6 @@ SfbConnectAll (VOID)
   EFI_HANDLE  *Handles = NULL;
   UINTN       Count = 0;
   UINTN       Index;
-  UINTN       Connected = 0;
 
   Status = gBS->LocateHandleBuffer (AllHandles, NULL, NULL, &Count, &Handles);
   if (EFI_ERROR (Status) || Handles == NULL) {
@@ -105,13 +77,9 @@ SfbConnectAll (VOID)
 
   for (Index = 0; Index < Count; Index++) {
     Status = gBS->ConnectController (Handles[Index], NULL, NULL, TRUE);
-    if (!EFI_ERROR (Status)) {
-      Connected++;
-    }
   }
 
-  DEBUG ((EFI_D_INFO, "SFB: connected %u of %u handles\n",
-          (UINT32)Connected, (UINT32)Count));
+  DEBUG ((EFI_D_INFO, "SFB: connected controllers\n"));
 
   FreePool (Handles);
 }
@@ -124,18 +92,11 @@ SfbStartFatStack (VOID)
   EFI_HANDLE  FatHandle = NULL;
 
   if (mSfbFatStackStarted) {
-    /* Re-run the connection pass only: media may have appeared since, and a USB
-     * drive may have just been inserted (or a host cable attached). */
+
     SfbConnectAll ();
     return EFI_SUCCESS;
   }
 
-  /*
-   * EnhancedFatDxe refuses to mount a volume without a Unicode Collation
-   * producer. This installs onto a handle of its own making, and a second
-   * producer alongside a platform-supplied one is harmless: the FAT driver
-   * picks whichever matches the platform language.
-   */
   Status = InitializeUnicodeCollationEng (gImageHandle, gST);
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "SFB: Unicode Collation init failed: %r\n", Status));
@@ -166,14 +127,6 @@ SfbStartFatStack (VOID)
     return Status;
   }
 
-  /*
-   * The read-only EXT4 driver mounts the ext4 persist partition so its \efisp
-   * directory can be scanned and browsed like a FAT32 volume. Same pattern as
-   * FAT above: a private handle carries its driver binding, and the connect
-   * pass at the end binds it to the Disk I/O handles of any ext4 partitions.
-   * Failure here is non-fatal to the FAT stack already up, but the persist
-   * volume simply will not appear.
-   */
   Status = SfbCreateDriverHandle (&FatHandle);
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "SFB: Ext4 handle alloc failed: %r\n", Status));
@@ -191,16 +144,11 @@ SfbStartFatStack (VOID)
   return EFI_SUCCESS;
 }
 
-/*
- * Byte offsets into the FAT boot sector. Named here rather than pulled from
- * EnhancedFatDxe's FatFileSystem.h, which is module-private to its package.
- */
 #define SFB_BPB_BYTES_PER_SEC   11
 #define SFB_BPB_ROOT_ENT_CNT    17
 #define SFB_BPB_TOT_SEC_16      19
 #define SFB_BPB_FAT_SZ_16       22
 #define SFB_BPB_FAT_SZ_32       36
-#define SFB_BPB_FS_TYPE_32      82
 #define SFB_BPB_SIGNATURE       510
 
 STATIC
@@ -220,12 +168,6 @@ SfbLe32 (IN CONST UINT8 *Sector, IN UINTN Offset)
          ((UINT32)Sector[Offset + 3] << 24);
 }
 
-/*
- * Decide from the boot sector alone. The FAT type is defined by the geometry
- * rather than by the "FAT32" text at offset 82, which is documented as
- * informational only, so the geometry is what is checked; the text is accepted
- * as a second opinion for images that fill it in but lay out the BPB oddly.
- */
 BOOLEAN
 SfbIsFatVolume (IN EFI_HANDLE Volume)
 {
@@ -347,13 +289,6 @@ Done:
   return IsFat;
 }
 
-/*
- * The ext4 superblock sits 1024 bytes into the partition and carries the
- * 0xEF53 signature at offset 56 within it (byte 1080). FAT32 volumes answer
- * FALSE here: their first few KiB are a boot sector and FATs, never an ext4
- * superblock, so this and SfbIsFatVolume () partition the volume set
- * cleanly and a handle is never both.
- */
 BOOLEAN
 SfbIsExt4Volume (IN EFI_HANDLE Volume)
 {
@@ -380,7 +315,6 @@ SfbIsExt4Volume (IN EFI_HANDLE Volume)
     return FALSE;
   }
 
-  /* The magic is at byte 1080; read at least that far from the start. */
   Bytes = 4096;
   Blocks = (Bytes + SectorSize - 1) / SectorSize;
   Bytes = Blocks * SectorSize;
@@ -409,25 +343,12 @@ Done:
   return IsExt4;
 }
 
-/*
- * The subdirectory that plays the role of a FAT32 volume root on a given
- * volume: empty for genuine FAT32 (its root already is the scan root) and
- * \efisp for the ext4 persist partition, whose boot files live there. The
- * entry scanner and the browser prepend this to the well-known boot file
- * paths and use it as the browse floor respectively.
- */
 CONST CHAR16 *
 SfbVolumeRootPrefix (IN EFI_HANDLE Volume)
 {
   return SfbIsExt4Volume (Volume) ? L"\\efisp" : L"";
 }
 
-/*
- * TRUE when Path names an existing directory on Volume. Ext4 volumes are only
- * treated as boot volumes when they carry \efisp, so an ext4 partition whose
- * \efisp directory has not been created is never scanned or offered in the
- * browser. FAT32 volumes are never gated on this: their root is the boot root.
- */
 STATIC
 BOOLEAN
 SfbVolumeHasDir (IN EFI_HANDLE Volume, IN CONST CHAR16 *Path)
@@ -469,6 +390,30 @@ SfbVolumeHasDir (IN EFI_HANDLE Volume, IN CONST CHAR16 *Path)
 }
 
 EFI_STATUS
+SfbOpenVolumeRoot (IN EFI_HANDLE Volume, OUT EFI_FILE_PROTOCOL **Root)
+{
+  EFI_STATUS                       Status;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs = NULL;
+
+  if (Volume == NULL || Root == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+  *Root = NULL;
+
+  Status = gBS->HandleProtocol (Volume,
+                                &gEfiSimpleFileSystemProtocolGuid,
+                                (VOID **)&Fs);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  if (Fs == NULL) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  return Fs->OpenVolume (Fs, Root);
+}
+
+EFI_STATUS
 SfbLocateVolumes (OUT EFI_HANDLE **Handles, OUT UINTN *Count)
 {
   EFI_STATUS  Status;
@@ -480,6 +425,7 @@ SfbLocateVolumes (OUT EFI_HANDLE **Handles, OUT UINTN *Count)
   *Handles = NULL;
   *Count = 0;
 
+
   Status = gBS->LocateHandleBuffer (ByProtocol,
                                     &gEfiSimpleFileSystemProtocolGuid,
                                     NULL,
@@ -489,21 +435,15 @@ SfbLocateVolumes (OUT EFI_HANDLE **Handles, OUT UINTN *Count)
     return EFI_ERROR (Status) ? Status : EFI_NOT_FOUND;
   }
 
-  /* Filter in place: the buffer is ours, and the survivors keep their order.
-   * FAT32 volumes are the menu's traditional boot media; ext4 volumes are the
-   * persist partition, whose \efisp directory the scanner treats as a volume
-   * root via SfbVolumeRootPrefix (). An ext4 volume without \efisp is dropped:
-   * it has no boot root to scan and nothing to browse, so it would only clutter
-   * the menu. Anything else is dropped too. */
   for (Index = 0; Index < AllCount; Index++) {
-    if (SfbIsFatVolume (All[Index]) ||
+    if (SfbIsSettingsVolume (All[Index]) || SfbIsFatVolume (All[Index]) ||
         (SfbIsExt4Volume (All[Index]) &&
          SfbVolumeHasDir (All[Index], L"\\efisp"))) {
       All[Kept++] = All[Index];
     }
   }
 
-  DEBUG ((EFI_D_INFO, "SFB: %u of %u file systems are FAT32/ext4\n",
+  DEBUG ((EFI_D_INFO, "SFB: %u of %u file systems are FAT/ext4 boot media\n",
           (UINT32)Kept, (UINT32)AllCount));
 
   if (Kept == 0) {
@@ -517,22 +457,11 @@ SfbLocateVolumes (OUT EFI_HANDLE **Handles, OUT UINTN *Count)
   return EFI_SUCCESS;
 }
 
-EFI_STATUS
-SfbOpenVolumeRoot (IN EFI_HANDLE Volume, OUT EFI_FILE_PROTOCOL **Root)
+BOOLEAN SfbIsSettingsVolume (EFI_HANDLE Volume)
 {
-  EFI_STATUS                       Status;
-  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs = NULL;
-
-  *Root = NULL;
-
-  Status = gBS->HandleProtocol (Volume,
-                                &gEfiSimpleFileSystemProtocolGuid,
-                                (VOID **)&Fs);
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-
-  return Fs->OpenVolume (Fs, Root);
+  EFI_HANDLE Config = NULL;
+  (VOID)SfbConfigStoreGetFs (NULL, &Config);
+  return Volume != NULL && Volume == Config;
 }
 
 BOOLEAN
@@ -597,25 +526,10 @@ SfbReadFileBytes (IN EFI_FILE_PROTOCOL *Root,
   return EFI_SUCCESS;
 }
 
-/*
- * Decide application vs driver from the PE image's subsystem field. The layout
- * checked here is fixed for both PE32 and PE32+: a DOS "MZ" header carries the
- * offset of the PE signature at 0x3C, the COFF header follows the 4-byte
- * signature, and the optional header's 16-bit Subsystem sits 68 bytes into it.
- * Reading a header-sized prefix is enough; anything that does not parse as a PE
- * image is reported as "not a driver" so the caller falls back to app handling.
- */
 BOOLEAN
 SfbIsEfiDriverFile (IN EFI_FILE_PROTOCOL *Root, IN CONST CHAR16 *Path)
 {
-  /*
-   * Must be large enough to contain the PE optional header's Subsystem field.
-   * EDK2/GCC/CLANG images place the PE signature well past the classic 0x40-ish
-   * offset (typically e_lfanew ~= 0xE58 for AARCH64 output), so a 512-byte
-   * prefix stops short of Subsystem (which lands near file offset 0xEB4) and the
-   * bounds check below would wrongly report every such image as "not a driver".
-   * 8 KiB comfortably covers e_lfanew for all images this menu launches.
-   */
+
   UINT8   Header[8192];
   UINTN   Read = 0;
   UINT32  PeOffset;
@@ -626,23 +540,20 @@ SfbIsEfiDriverFile (IN EFI_FILE_PROTOCOL *Root, IN CONST CHAR16 *Path)
     return FALSE;
   }
 
-  /* Need at least the DOS header and its e_lfanew field. */
   if (Read < 0x40) {
     return FALSE;
   }
-  if (SfbLe16 (Header, 0) != EFI_IMAGE_DOS_SIGNATURE) {   /* 'MZ' */
+  if (SfbLe16 (Header, 0) != EFI_IMAGE_DOS_SIGNATURE) {
     return FALSE;
   }
 
   PeOffset = SfbLe32 (Header, 0x3C);
 
-  /* Optional header starts after the 4-byte PE signature and 20-byte COFF
-   * header; Subsystem is 68 bytes into it. */
   SubsystemAt = (UINTN)PeOffset + 4 + 20 + 68;
   if (SubsystemAt + sizeof (UINT16) > Read) {
     return FALSE;
   }
-  if (SfbLe32 (Header, PeOffset) != EFI_IMAGE_NT_SIGNATURE) {  /* 'PE\0\0' */
+  if (SfbLe32 (Header, PeOffset) != EFI_IMAGE_NT_SIGNATURE) {
     return FALSE;
   }
 
@@ -681,8 +592,6 @@ SfbReadAnsiDescription (IN EFI_FILE_PROTOCOL *Root,
     return;
   }
 
-  /* First line only, and only printable 7-bit characters: the console cannot
-   * render anything else usefully and the file is specified as ANSI. */
   for (Index = 0; Index < ReadSize && Index < OutChars - 1; Index++) {
     CHAR8 Ch = Buffer[Index];
 
@@ -695,7 +604,6 @@ SfbReadAnsiDescription (IN EFI_FILE_PROTOCOL *Root,
     Out[Index] = (CHAR16)Ch;
   }
 
-  /* Leave the caller's fallback in place rather than blanking it. */
   if (Index > 0) {
     Out[Index] = L'\0';
   }
@@ -740,3 +648,120 @@ SfbGetVolumeLabel (IN EFI_FILE_PROTOCOL *Root,
   FreePool (Label);
 }
 
+typedef struct { EFI_HANDLE Handle; UINT32 Disk; UINT32 Part; } SFB_VOLUME;
+STATIC
+EFI_STATUS
+SfbListVolumes (OUT SFB_VOLUME **Table, OUT UINTN *Count)
+{
+  SFB_VOLUME  *Vols;
+  UINT32      Lun;
+  UINT32      MaxLuns = GetMaxLuns ();
+  UINTN       Used = 0;
+  UINTN       j;
+  EFI_HANDLE  Config = NULL;
+
+  *Table = NULL;
+  *Count = 0;
+  Vols = AllocateZeroPool ((MAX_LUNS * MAX_NUM_PARTITIONS + 1) * sizeof (*Vols));
+  if (Vols == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  for (Lun = 0; Lun < MaxLuns && Lun < MAX_LUNS; Lun++) {
+    for (j = 0; j < Ptable[Lun].MaxHandles && j < MAX_NUM_PARTITIONS; j++) {
+      if (Ptable[Lun].HandleInfoList[j].Handle != NULL) {
+        Vols[Used].Handle = Ptable[Lun].HandleInfoList[j].Handle;
+        Vols[Used].Disk = Lun;
+        Vols[Used].Part = (UINT32)j;
+        Used++;
+      }
+    }
+  }
+
+  (VOID)SfbConfigStoreGetFs (NULL, &Config);
+  if (Config != NULL) {
+    Vols[Used].Handle = Config;
+    Vols[Used].Disk = 0x7fffffff;
+    Vols[Used].Part = 0;
+    Used++;
+  }
+
+  *Table = Vols;
+  *Count = Used;
+  return EFI_SUCCESS;
+}
+
+EFI_STATUS
+SfbGetVolumeAddress (IN EFI_HANDLE Volume, OUT UINT32 *Disk, OUT UINT32 *Part)
+{
+  SFB_VOLUME  *Vols = NULL;
+  UINTN       Count = 0;
+  UINTN       Index;
+  EFI_STATUS  Status = EFI_NOT_FOUND;
+
+  if (SfbIsExt4Volume (Volume)) {
+    EFI_FILE_PROTOCOL *Root = NULL;
+    if (!EFI_ERROR (SfbOpenVolumeRoot (Volume, &Root))) {
+      BOOLEAN Persist = SfbFileExists (Root, L"\\efisp\\MENU.ID");
+      Root->Close (Root);
+      if (Persist) { *Disk = 0x7ffffffe; *Part = 0; return EFI_SUCCESS; }
+    }
+  }
+  if (EFI_ERROR (SfbListVolumes (&Vols, &Count))) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+  for (Index = 0; Index < Count; Index++) {
+    if (Vols[Index].Handle == Volume) {
+      *Disk = Vols[Index].Disk;
+      *Part = Vols[Index].Part;
+      Status = EFI_SUCCESS;
+      break;
+    }
+  }
+  FreePool (Vols);
+  if (EFI_ERROR (Status)) {
+    EFI_DEVICE_PATH_PROTOCOL *Path = DevicePathFromHandle (Volume);
+    UINT32 Crc;
+    if (Path != NULL && !EFI_ERROR (gBS->CalculateCrc32 (Path, GetDevicePathSize (Path), &Crc))) {
+      *Disk = Crc | 0x80000000U;
+      *Part = 0;
+      Status = EFI_SUCCESS;
+    }
+  }
+  return Status;
+}
+
+EFI_HANDLE
+SfbFindVolumeByAddress (IN UINT32 Disk, IN UINT32 Part)
+{
+  SFB_VOLUME  *Vols = NULL;
+  UINTN       Count = 0;
+  UINTN       Index;
+  EFI_HANDLE  Found = NULL;
+
+  if (EFI_ERROR (SfbListVolumes (&Vols, &Count))) {
+    return NULL;
+  }
+  for (Index = 0; Index < Count; Index++) {
+    if (Vols[Index].Disk == Disk && Vols[Index].Part == Part) {
+      Found = Vols[Index].Handle;
+      break;
+    }
+  }
+  FreePool (Vols);
+  if (Found == NULL && ((Disk & 0x80000000U) != 0 || Disk == 0x7ffffffe)) {
+    EFI_HANDLE *Handles = NULL;
+    UINTN HandleCount = 0;
+    if (!EFI_ERROR (SfbLocateVolumes (&Handles, &HandleCount))) {
+      for (Index = 0; Index < HandleCount; Index++) {
+        UINT32 D, P;
+        if (!EFI_ERROR (SfbGetVolumeAddress (Handles[Index], &D, &P)) && D == Disk && P == Part) {
+          if (Found != NULL) { Found = NULL; break; }
+          Found = Handles[Index];
+        }
+      }
+      FreePool (Handles);
+    }
+  }
+  return Found;
+}

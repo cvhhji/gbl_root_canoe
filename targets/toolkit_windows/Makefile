@@ -17,9 +17,15 @@ submodule_patcher: copy_resources
 submodule_ablfvextractor: copy_resources
 	cd ../../submodules/ablfvextractor && make build_windows
 	cp ../../submodules/ablfvextractor/build/extractfv.exe ./build/toolkit/bin/extractfv.exe
-build: submodule_uefi submodule_patcher submodule_ablfvextractor
+submodule_settings: copy_resources
+	$(MAKE) -C ../../submodules/hawi_image build_windows
+	cp ../../submodules/hawi_image/build/hawi_image.exe ./build/toolkit/bin/hawi_image.exe
+	$(MAKE) -C ../../submodules/hawi_image build
+	../../submodules/hawi_image/build/hawi_image settings ./build/toolkit/efisp/settings.fat
+	printf '%s\n' canoe-menu-v1 > ./build/toolkit/efisp/MENU.ID
+build: submodule_uefi submodule_patcher submodule_ablfvextractor submodule_settings
 	python3 ../../tools/strip_comments.py build/toolkit
-	# zip
+
 	cd build/toolkit && zip -r ../toolkit_windows.zip ./
 
 .PHONY: clean copy_resources submodule_uefi submodule_patcher submodule_ablfvextractor build
