@@ -101,14 +101,21 @@ static bool patch_init(std::string &data, bool &changed, std::string &error) {
         {0x52800040}, {0xaa1f03e1}, {0x94000000, 0xfc000000}, {0x2a0003e8},
         {0x52800040}, {0x360004c8}
     };
+    static const Word standalone[] = {
+        {0xa90257f6}, {0xa9034ff4}, {0x910043fd}, {0xb9404008}, {0x121f7915},
+        {0x71000abf}, {0x540000c1}, {0xaa0103f3}, {0x52800080}, {0xaa1f03e1},
+        {0x94000000, 0xfc000000}, {0x37000120}, {0x71000abf}, {0x1a9f17e0},
+        {0xa9434ff4}, {0xa94257f6}, {0xa9417bfd}, {0x910103ff}, {0xd50323bf}, {0xd65f03c0}
+    };
     static const uint32_t original[] = {0xd503233f, 0xd100c3ff, 0xa9017bfd};
+    static const uint32_t standalone_original[] = {0xd503233f, 0xd10103ff, 0xa9017bfd};
     static const uint32_t replacement[] = {0xd503245f, 0x52800020, 0xd65f03c0};
     std::vector<Segment> loads;
     if (!segments(data, loads)) {
         error = "First-stage init is not a supported ARM64 ELF";
         return false;
     }
-    std::vector<size_t> allow, tree;
+    std::vector<size_t> allow, tree, keys;
     for (const auto &load : loads) {
         if (!(load.flags & PF_X)) continue;
         for (size_t at = load.offset; contains(load.offset + load.size, at, 0x104); at += 4) {
@@ -124,17 +131,34 @@ static bool patch_init(std::string &data, bool &changed, std::string &error) {
                 word(data, at + 200) == 0x52800020 && word(data, at + 204) == 0xd65f03c0 &&
                 word(data, at + 208) == 0x12000041 &&
                 string_reference(data, loads, load, at + 156, "AVB HASHTREE disabled on: ")) tree.push_back(at);
+            if (matches(data, at + 12, standalone) &&
+                (!memcmp(data.data() + at, standalone_original, sizeof(standalone_original)) ||
+                 !memcmp(data.data() + at, replacement, sizeof(replacement))) &&
+                word(data, at + 148) == 0x528006c2 && word(data, at + 176) == 0x17ffffe3 &&
+                string_reference(data, loads, load, at + 140,
+                                 "Top-level vbmeta is disabled, skip Hashtree setup for ")) keys.push_back(at);
         }
     }
-    if (allow.size() != 1 || tree.size() != 1 ||
-        (allow[0] < tree[0] + 0x104 && tree[0] < allow[0] + 0xc4)) {
+    if (allow.size() != 1 || tree.size() != 1 || keys.size() != 1) {
         error = "Unsupported or ambiguous first-stage AVB functions (" + std::to_string(allow.size()) +
-                ", " + std::to_string(tree.size()) + ")";
+                ", " + std::to_string(tree.size()) + ", " + std::to_string(keys.size()) + ")";
         return false;
     }
+    std::array<std::array<size_t, 2>, 3> ranges = {{{allow[0], 0xc4}, {tree[0], 0x104}, {keys[0], 0xb4}}};
+    for (size_t i = 0; i < ranges.size(); ++i) {
+        for (size_t j = i + 1; j < ranges.size(); ++j) {
+            if (ranges[i][0] < ranges[j][0] + ranges[j][1] &&
+                ranges[j][0] < ranges[i][0] + ranges[i][1]) {
+                error = "Overlapping first-stage functions";
+                return false;
+            }
+        }
+    }
     changed = memcmp(data.data() + allow[0], replacement, sizeof(replacement)) ||
+              memcmp(data.data() + keys[0], replacement, sizeof(replacement)) ||
               word(data, tree[0] + 64) != 0xd503201f;
     memcpy(data.data() + allow[0], replacement, sizeof(replacement));
+    memcpy(data.data() + keys[0], replacement, sizeof(replacement));
     uint32_t nop = 0xd503201f;
     memcpy(data.data() + tree[0] + 64, &nop, sizeof(nop));
     return true;
