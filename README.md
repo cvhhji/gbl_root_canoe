@@ -1,98 +1,78 @@
 # GBL Root Canoe
 
-[中文版](README_zh.md)
+[中文](README_zh.md) · [Downloads](https://github.com/cvhhji/gbl_root_canoe/releases/latest) · [Wiki](https://github.com/cvhhji/gbl_root_canoe/wiki) · [Android app](https://github.com/cvhhji/gbl_root_manager)
 
+Bootloader patches, a BDS boot menu, and image tools for Canoe. Based on [SuperTurtleDev/gbl_root_canoe](https://github.com/SuperTurtleDev/gbl_root_canoe), with the existing ABL entry point and `persist/efisp` layout. Maintained by zaomi.
 
-`gbl_root_canoe` is an EDK2-based workspace for patching the EFI applications within Qualcomm ABL (Android Bootloader) images. It leverages a GBL (Generic Bootloader Loader) vulnerability so the real ABL loads an embedded **superfastboot BDS** off the raw `efisp` partition. The BDS then scans a compatible partition (ext4/fat32) for boot entries and chains to the selected one - primarily to achieve a **Fake Locked Bootloader** state on Snapdragon 8 Gen 5 / 8 Elite (Gen 5) devices to bypass bootloader unlock detection.
+A compatible ABL loads BDS from the **raw efisp partition**. BDS then starts `persist/efisp/boot.efi`, generated from the device firmware's LinuxLoader. An older ABL may be needed for the entry point; it does not need to match the version used to generate `boot.efi`.
 
-`BDS.efi` is written raw to the `efisp` partition; the cracked ABL (`boot.efi`) and the boot entry list (`BOOTENTRIES`) live on the `persist` partition under its `efisp/` directory.
+## Compatibility
 
----
+The companion app identifies Canoe by `SM8845` or `SM8850`. Root, writable target partitions, and compatible firmware are required. Baseband Guard in the kernel can block writes. An unlocked bootloader is recommended. Keep a way to restore your current firmware.
 
-## Builder Guide
+A matching SoC alone does not establish firmware compatibility. Unrecognized images are rejected. For Hawi, use [gbl_root_hawi](https://github.com/cvhhji/gbl_root_hawi).
 
-This section is for developers who want to compile the toolkits from source.
+## Downloads
 
-### Prerequisites
-You must be on a **Linux** host to build the project:
-- `gcc` / `clang`, `lld`, `make`, `zip`, `python3`
-- Python packages for packaging: `python3 -m pip install tree-sitter-language-pack==0.11.0 tree-sitter==0.25.2`
-- `liblzma-dev` (for compiling `extractfv`)
-- **Android NDK** (Required for `make target_magisk_module` to cross-compile tools for Android)
-- **MinGW-w64**
+| Asset | Use |
+| --- | --- |
+| `magisk_module.zip` | Module installer and WebUI for KernelSU, Magisk, or APatch |
+| `toolkit_windows.zip` | Windows image tools |
+| `toolkit_linux.zip` | Linux image tools |
+| `toolkit_android.zip` | Standalone Android arm64 tools |
 
-### Build Targets
+Get the files from [Releases](https://github.com/cvhhji/gbl_root_canoe/releases/latest). [EFI Manager](https://github.com/cvhhji/gbl_root_manager/releases/latest) can deploy and manage the components on a rooted phone without installing the module first.
 
-**Note:** You **do not** need to provide an `abl.img` to build the distributable toolkits or module.
+The module asks for a language, optional first-stage and vendor_boot patches, confirmation that the current ABL is an official stock image, and an installation mode. For an existing installation, choose the module update mode, then update BDS and tools in the WebUI. Read the [installation guide](https://github.com/cvhhji/gbl_root_canoe/wiki/Installation) before a first deployment, including its stock-ABL and data-formatting requirements.
 
-- **`make target_toolkit_linux`**
-  Builds the superfastboot BDS (`BDS.efi`) from the `uefi` submodule and compiles the patching utilities (`extractfv`, `patch_abl`) for Linux.
+## Image tools
 
-- **`make target_toolkit_windows`**
-  Same as above, but cross-compiles the utilities into Windows `.exe` programs using MinGW-w64.
+Extract the entire toolkit and put your device's `abl.img` in `images/`. Double-click `build.bat` on Windows, run `bash build.sh` on Linux, or execute `build.sh` with an Android file manager that supports scripts. No image-path arguments are needed.
 
-- **`make target_magisk_module`**
-  Cross-compiles the patcher tools for Android using your NDK, builds the BDS, and packages everything as a KernelSU/Magisk module.
+```text
+images/abl.img       Input
+efisp/boot.efi       Patched Android loader
+ABL_original.efi    Extracted original loader
+patch_log.txt       Patch log
+BDS.efi             Bundled boot menu
+```
 
-- **`make target_toolkit_android`**
-  Produces a standalone Android arm64 toolkit (`toolkit_android.zip`) with Android-native binaries for on-device use outside of the module.
+The toolkit generates files for manual installation. Copy the `efisp/` contents to the phone's `persist/efisp/` and write `BDS.efi` to the **efisp partition**. Do not write the original loader there. See [Toolkits](https://github.com/cvhhji/gbl_root_canoe/wiki/Toolkits).
 
----
+## Partition patches and OTA
 
-## User Guide
+The first-stage patch changes initial mount verification in `init_boot`, allowing modified checked partitions to be mounted. It supports stock `init` and the `init.real` saved by root patchers, preserves the other ramdisk files, and rejects ambiguous layouts.
 
-For more detailed instructions, please refer to the [Wiki](https://github.com/superturtlee/gbl_root_canoe/wiki).
+The vendor_boot patch is **for OnePlus devices only** and changes how `oplus_secure_guard_new` is loaded. Both patches are optional. The module does not keep partition-image backups. EFI Manager has an optional backup switch, off by default.
 
-### 1. Using the Module (On-Device)
+After installing an OTA and before rebooting, process the other slot. Slot A targets B, and B targets A. Canoe checks the target ABL entry point, retains the working old ABL when needed, and builds `boot.efi` from the target slot. Select first-stage and vendor_boot again if they are needed on the new firmware. See [OTA](https://github.com/cvhhji/gbl_root_canoe/wiki/OTA).
 
-The module is designed to run directly on your rooted Android device.
+## Boot menu and files
 
-**Requirements:**
-- Device must be Snapdragon 8 Gen 5 / 8 Elite (Gen 5).
-- Bootloader must be unlocked.
-- Kernel must NOT have Baseband Guard.
-- The ABL on the `abl` partition must contain the GBL vulnerability. If it does not, flash an older ABL with the vulnerability first (the cracked `boot.efi` does not need to match the ABL on the `abl` partition).
+After partition discovery, BDS clears the input queue and checks Volume Up for two seconds. Earlier queued keys are discarded. Use volume keys to select and the power key to confirm. Android Tools includes Reboot Tools, BL Tools, and ARB Tools. The last Superfastboot item, Return, goes back to the boot menu without rebooting.
 
-**Installation & Usage:**
-When flashing the module via a root manager (KernelSU, Magisk, or APatch), the script interacts with you using the volume keys:
-- **Volume Up (First-time installation):** The script extracts the current-slot `.abl`, cracks it into `boot.efi`, places `boot.efi` / `LinuxLoader.efi` / `BOOTENTRIES` into `/mnt/vendor/persist/efisp/`, and flashes `BDS.efi` to `efisp`. After this, reboot into Recovery and **format Data**. Once booted, install this module again (Volume Down the second time) to complete the installation.
-- **Volume Down (OTA retention or post-format):** Installs the OTA-update patch. After each OTA, open the module WebUI and flash again to retain the BL version.
+| File | Location |
+| --- | --- |
+| BDS | Raw `efisp` partition |
+| Android loader | `/mnt/vendor/persist/efisp/boot.efi` |
+| Previous-loader entry | `persist/efisp/boot_backup.efi`, retained when replacing different content |
+| Entries and tools | `persist/efisp/BOOTENTRIES`, `persist/efisp/tools/` |
+| Menu settings | `persist/efisp/settings.fat` |
+| Module log | `tmp/flash.log` inside the module |
 
-Installation separately offers **first-stage (init_boot)** and `vendor_boot` patches. The WebUI offers the same independent checkboxes: **Patch Current Slot** processes the active slot; **Flash To Other Slot** processes the OTA target slot. Select first-stage again after an OTA when retaining it on the new firmware.
+Updates retain menu settings. Uninstalling the module removes management files but does not restore partitions or remove the deployed boot files.
 
-First-stage patching identifies supported ARM64 functions in stock `init` or an `init.real` preserved by a root wrapper, including the separate key verification path used by stock fstab entries. Reapply it to upgrade images patched by an older module. Other ramdisk entries and root files remain unchanged; unknown or ambiguous layouts are rejected. Debug mode saves `tmp/first_stage_a.img` or `tmp/first_stage_b.img` without writing a partition. The module uses the current operation's temporary input for failed-write recovery and removes it after success. It does not save or migrate image backups. Uninstalling does not restore patched partitions.
+## Building
 
-### 2. Using the PC Toolkits (Linux / Windows)
+Use Linux with GCC, Clang, LLD, LLVM, Make, ZIP, Python 3, `uuid-dev`, `liblzma-dev`, and `libssl-dev`. Windows tools require MinGW-w64; Android targets require the NDK. Device images are not needed to build distribution packages.
 
-If you downloaded the `target_toolkit_linux` or `target_toolkit_windows` zip files:
-1. Extract the toolkit zip on your PC.
-2. Place your device's stock `abl.img` inside the `images/` (or `images\`) directory of the toolkit.
-3. **Linux:** Run `bash build.sh`. **Windows:** Run `build.bat`.
-4. The script extracts and cracks the ABL, outputting `ABL.efi` (fake re-lock) and `ABL_original.efi` (original). `BDS.efi` is bundled. Check `patch_log.txt` - if it says "Warning: Failed to patch ABL GBL", the ABL lacks the vulnerability and the `abl` partition must be downgraded to an older ABL with it.
+```sh
+export NDK_PATH=/path/to/android-ndk
+python3 -m pip install tree-sitter-language-pack==0.11.0 tree-sitter==0.25.2
+make -C submodules/uefi build tools
+make target_magisk_module USE_PREBUILT_EFI=1
+```
 
-Then complete the install manually (see the [Wiki](https://github.com/superturtlee/gbl_root_canoe/wiki) for full steps): copy `ABL.efi` into `/mnt/vendor/persist/efisp/`, create `BOOTENTRIES`, `sync`, and flash `BDS.efi` to `efisp` (`dd if=BDS.efi of=/dev/block/by-name/efisp bs=4M`).
+Other targets: `target_toolkit_windows`, `target_toolkit_linux`, `target_toolkit_android`, and `target_android_app_payload`. See [Building](https://github.com/cvhhji/gbl_root_canoe/wiki/Building). Firmware components remain in the platform repositories; the app repository packages them.
 
-### 3. OTA Upgrade
-Before rebooting for an OTA update, use the module WebUI to flash and retain the old ABL version. "Update efisp" is enabled by default; for a major version upgrade keep it on, otherwise the device may get stuck on the first boot screen.
-
-### 4. Superfastboot Usage Instructions
-When OEM Unlocking is enabled and the white warning text appears on boot, press **Volume Down** to enter Superfastboot mode (the BDS).
-Common commands include:
-- **Temp-boot an EFI file (without flashing)**: `fastboot boot xxx.efi`
-- **Lock and Unlock (BL related)**:
-  - Lock BL, triggers a data wipe: `fastboot flashing lock`
-  - Unlock BL, no data wipe: `fastboot flashing unlock` or `fastboot flashing unlock_critical`
-  - *Note: If the TEE status is inconsistent, the device will refuse to provide the data key, rendering data inaccessible.*
-- **Flashing and Erasing**:
-  - `fastboot flash <partition> <file.img>`
-  - `fastboot erase <partition>`
-- **Rebooting**:
-  - `fastboot reboot bootloader` (Next normal boot enters Official Fastboot)
-  - `fastboot reboot recovery`
-  - `fastboot reboot`
-
-### 5. File Reference
-1. `BDS.efi`: The superfastboot BDS, flashed raw to the `efisp` partition.
-2. `boot.efi` / `ABL.efi`: The cracked ABL with fake re-lock (the module names it `boot.efi`; the toolkit names it `ABL.efi`), placed on `persist` under `efisp/`.
-3. `LinuxLoader.efi` / `ABL_original.efi`: The original unpatched ABL. For analysis; do not flash to `efisp`.
-4. `BOOTENTRIES`: Boot entry list, format `<name>:<path relative to efisp/>`.
+[Contributors](Contributors.md) · [License](LICENSE) · [Upstream](https://github.com/SuperTurtleDev/gbl_root_canoe)
