@@ -24,7 +24,7 @@ def export(args):
     revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
     dirty = subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain', '--untracked-files=no'], text=True)
     if dirty.strip():
-        raise ValueError('Commit the payload source before building an application bundle')
+        raise ValueError('Payload source changed during the build:\n' + dirty)
     entries = {}
     with zipfile.ZipFile(args.module) as archive:
         if archive.testzip() is not None:
