@@ -381,17 +381,17 @@ VOID ShutdownDevice (VOID);
 #define FB_ACTION_ROWS  3
 
 STATIC CONST CHAR16 *mFbActionRow[FB_ACTION_ROWS] = {
-  L"Back",
   L"Power Off",
   L"Restart",
+  L"Back",
 };
-STATIC UINTN mFbActionCursor = 0;
+STATIC UINTN mFbActionCursor = FB_ACTION_ROWS - 1;
 
 typedef enum {
   FbActionNone = 0,
-  FbActionBack,
   FbActionPowerOff,
-  FbActionRestart
+  FbActionRestart,
+  FbActionBack
 } FB_ACTION;
 
 STATIC
@@ -447,7 +447,7 @@ FastbootPollActionKey (VOID)
     return FbActionNone;
   }
 
-  return (FB_ACTION)(FbActionBack + mFbActionCursor);
+  return (FB_ACTION)(FbActionPowerOff + mFbActionCursor);
 }
 
 EFI_STATUS FastbootInitialize (VOID)
@@ -468,7 +468,7 @@ EFI_STATUS FastbootInitialize (VOID)
 
   gBS->Stall (1000000);
   gST->ConIn->Reset (gST->ConIn, FALSE);
-  mFbActionCursor = 0;
+  mFbActionCursor = FB_ACTION_ROWS - 1;
   FastbootDrawModeScreen ();
 
   while (1) {

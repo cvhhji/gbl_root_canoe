@@ -10,13 +10,13 @@ umask 077
 mkdir -p "$MODDIR/tmp" || exit 1
 work=$(mktemp -d "$MODDIR/tmp/first-stage$slot.XXXXXX") || exit 1
 writing=0 committed=0 original_ro= backup_stage=
-hash() { sha256sum "$1" | awk '{print $1}'; }
+first_stage_hash() { sha256sum "$1" | awk '{print $1}'; }
 finish() {
   result=$?
   trap - EXIT INT TERM HUP
   if [ "$writing" = 1 ] && [ "$committed" != 1 ]; then
     if blockdev --setrw "$node" && dd if="$backup" of="$node" bs=4M conv=fsync && sync &&
-      [ "$(hash "$node")" = "$before" ]; then
+      [ "$(first_stage_hash "$node")" = "$before" ]; then
       echo "Restored init_boot$slot after write failure"
     else
       echo "Restore failed; recovery image: $backup" >&2
@@ -35,15 +35,15 @@ trap 'exit 1' INT TERM HUP
 size=$(blockdev --getsize64 "$node") || exit 1
 case "$size" in '' | *[!0-9]*) exit 1 ;; esac
 [ "$size" -ge 8192 ] && [ "$size" -le 67108864 ] || exit 1
-before=$(hash "$node") || exit 1
+before=$(first_stage_hash "$node") || exit 1
 [ "${#before}" = 64 ] || exit 1
 case "$before" in *[!0-9a-f]*) exit 1 ;; esac
 dd if="$node" of="$work/input.img" bs=4M || exit 1
-[ "$(stat -c %s "$work/input.img")" = "$size" ] && [ "$(hash "$work/input.img")" = "$before" ] || exit 1
+[ "$(stat -c %s "$work/input.img")" = "$size" ] && [ "$(first_stage_hash "$work/input.img")" = "$before" ] || exit 1
 cd "$work" || exit 1
 "$MODDIR/bin/patch_tools" patch_first_stage "$work/input.img" "$work/output.img" || exit 1
 [ "$(stat -c %s "$work/output.img")" = "$size" ] || exit 1
-after=$(hash "$work/output.img") || exit 1
+after=$(first_stage_hash "$work/output.img") || exit 1
 if [ "$mode" = debug ]; then
   output="$MODDIR/tmp/first_stage$slot.img"
   [ ! -L "$output" ] || exit 1
@@ -61,22 +61,22 @@ chmod 0700 "$MODDIR/backup" || exit 1
 backup="$MODDIR/backup/init_boot$slot-$before.img"
 [ ! -L "$backup" ] || exit 1
 if [ -e "$backup" ]; then
-  [ -f "$backup" ] && [ "$(hash "$backup")" = "$before" ] || exit 1
+  [ -f "$backup" ] && [ "$(first_stage_hash "$backup")" = "$before" ] || exit 1
 else
   backup_stage="$backup.$$.tmp"
   [ ! -e "$backup_stage" ] && [ ! -L "$backup_stage" ] || exit 1
-  cp "$work/input.img" "$backup_stage" && [ "$(hash "$backup_stage")" = "$before" ] &&
+  cp "$work/input.img" "$backup_stage" && [ "$(first_stage_hash "$backup_stage")" = "$before" ] &&
     mv "$backup_stage" "$backup" || exit 1
   backup_stage=
 fi
 chmod 0600 "$backup" && sync || exit 1
 echo "First-stage backup: $backup"
-[ "$(hash "$node")" = "$before" ] || { echo 'init_boot changed during preparation' >&2; exit 1; }
+[ "$(first_stage_hash "$node")" = "$before" ] || { echo 'init_boot changed during preparation' >&2; exit 1; }
 original_ro=$(blockdev --getro "$node") || exit 1
 case "$original_ro" in 0 | 1) ;; *) exit 1 ;; esac
 blockdev --setrw "$node" || exit 1
 writing=1
 dd if="$work/output.img" of="$node" bs=4M conv=fsync && sync || exit 1
-[ "$(hash "$node")" = "$after" ] || { echo 'init_boot readback mismatch' >&2; exit 1; }
+[ "$(first_stage_hash "$node")" = "$after" ] || { echo 'init_boot readback mismatch' >&2; exit 1; }
 committed=1
 echo "First-stage patched: init_boot$slot"
