@@ -269,9 +269,6 @@ if [ "$EXTRA_PATCH_MODE" = "vendor_boot" ]; then
 
 fi
 
-if grep -q ' /mnt/vendor/persist ' /proc/mounts && [ -s /mnt/vendor/persist/efisp/boot.efi ]; then
-  ui_print "Existing boot.efi detected; keeping installed boot components"
-else
 ui_print ""
 ui_print "$T_OPT_MENU"
 ui_print "$T_STOCK_ABL_ASK (abl$current_slot_suffix)"
@@ -403,7 +400,6 @@ while true; do
   fi
 done
 
-fi
 
 if grep -q ' /mnt/vendor/persist ' /proc/mounts && [ -s /mnt/vendor/persist/efisp/boot.efi ]; then
   if [ -e "$EFISP_DIR/settings.fat" ]; then

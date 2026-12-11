@@ -318,31 +318,45 @@ static bool extract_entry(const char *archive, const char *entry) {
 }
 
 int patch_vendor_boot(int argc, char *argv[]) {
-    const char *slot = argc > 0 ? parse_slot(argv[0]) : nullptr;
-    if (!slot) {
-        if (argc > 0) fprintf(stdout, "[!] 无效的参数: %s\n", argv[0]);
-        fprintf(stdout, "[!] 未指定有效槽位 (a/b)\n");
+    const bool image_mode = argc == 2;
+    const char *slot = argc == 1 ? parse_slot(argv[0]) : nullptr;
+    if (!image_mode && !slot) {
+        fprintf(stderr, "Usage: patch_tools patch_vendor SLOT | INPUT.img OUTPUT.img\n");
         return 1;
     }
-    if (argc != 1) {
-        fprintf(stdout, "[!] 参数数量无效，仅接受一个槽位参数\n");
-        return 1;
+    std::string input, output;
+    if (image_mode) {
+        char cwd[4096];
+        ssize_t length = readlink("/proc/self/cwd", cwd, sizeof(cwd) - 1);
+        if (length <= 0 || static_cast<size_t>(length) >= sizeof(cwd) - 1) return 1;
+        cwd[length] = '\0';
+        auto absolute = [cwd](const char *path) {
+            return path[0] == '/' ? std::string(path) : std::string(cwd) + "/" + path;
+        };
+        input = absolute(argv[0]);
+        output = absolute(argv[1]);
+        struct stat st{};
+        if (lstat(output.c_str(), &st) == 0 || errno != ENOENT ||
+            stat(input.c_str(), &st) || !S_ISREG(st.st_mode) ||
+            st.st_size <= 0 || st.st_size > 256 * 1024 * 1024) {
+            fprintf(stderr, "Invalid input or output already exists\n");
+            return 1;
+        }
+    } else {
+        input = std::string("/dev/block/by-name/vendor_boot") + slot;
+        output = input;
     }
-    fprintf(stdout, "[+] 开始修补 vendor_boot%s\n", slot);
-
-    char block_path[128];
-    ssprintf(block_path, sizeof(block_path), "/dev/block/by-name/vendor_boot%s", slot);
     WorkDir workdir;
     if (!workdir) {
         fprintf(stdout, "[!] 创建临时目录失败！\n");
         return 1;
     }
-    if (!copy_file(block_path, "vendor_boot.img")) {
-        fprintf(stdout, "[!] 提取 vendor_boot%s 失败！\n", slot);
+    if (!copy_file(input.c_str(), "vendor_boot.img")) {
+        fprintf(stdout, "[!] 提取 vendor_boot%s 失败！\n", slot ? slot : " image");
         return 1;
     }
     if (unpack("vendor_boot.img", false, true) != 0) {
-        fprintf(stdout, "[!] 解包 vendor_boot%s 失败！\n", slot);
+        fprintf(stdout, "[!] 解包 vendor_boot%s 失败！\n", slot ? slot : " image");
         return 1;
     }
 
@@ -384,12 +398,22 @@ int patch_vendor_boot(int argc, char *argv[]) {
         fprintf(stdout, "[!] 打包 new_vendor_boot.img 失败\n");
         return 1;
     }
-    if (!copy_file("new_vendor_boot.img", block_path, true)) {
-        fprintf(stdout, "[!] 写入 vendor_boot%s 失败！\n", slot);
+    if (image_mode) {
+        std::string result = full_read("new_vendor_boot.img");
+        if (result.empty()) return 1;
+        int fd = open(output.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_SYNC, 0600);
+        if (fd < 0) return 1;
+        bool ok = write_all(fd, result.data(), result.size());
+        if (close(fd)) ok = false;
+        if (!ok) unlink(output.c_str());
+        return ok ? 0 : 1;
+    }
+    if (!copy_file("new_vendor_boot.img", output.c_str(), true)) {
+        fprintf(stdout, "[!] 写入 vendor_boot%s 失败！\n", slot ? slot : " image");
         return 1;
     }
 
-    fprintf(stdout, "[+] 修补完成: vendor_boot%s\n", slot);
+    fprintf(stdout, "[+] 修补完成: vendor_boot%s\n", slot ? slot : " image");
     return 0;
 }
 

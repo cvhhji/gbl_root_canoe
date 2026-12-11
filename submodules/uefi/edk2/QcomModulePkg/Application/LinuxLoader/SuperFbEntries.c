@@ -284,11 +284,9 @@ STATIC VOID SfbImportLegacy (SFB_ENTRY_LIST *List, EFI_HANDLE Volume,
   CONST CHAR8 *Cursor;
   CHAR8 Line[SFB_ENTRY_LINE_BYTES];
   CHAR16 Base[SFB_PATH_CHARS];
-  UINTN Index, BaseLength = 0;
+  UINTN Index;
   if (Depth >= SFB_MAX_MENU_DEPTH || EFI_ERROR (SfbReadEntriesText (Root, FilePath, &Text))) return;
-  StrCpyS (Base, ARRAY_SIZE (Base), FilePath);
-  for (Index = 0; Base[Index] != L'\0'; Index++) if (Base[Index] == L'\\') BaseLength = Index + 1;
-  Base[BaseLength] = L'\0';
+  StrCpyS (Base, ARRAY_SIZE (Base), L"\\efisp\\");
   Cursor = Text;
   while (SfbEntryNextLine (&Cursor, Line, sizeof (Line))) {
     CHAR8 *Name = Line, *Colon, *Target;
