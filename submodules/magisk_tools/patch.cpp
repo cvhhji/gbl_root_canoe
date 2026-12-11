@@ -399,7 +399,9 @@ int patch_first_stage(int argc, char *argv[]) {
         return 1;
     }
     char cwd[4096];
-    if (!getcwd(cwd, sizeof(cwd))) return 1;
+    ssize_t length = readlink("/proc/self/cwd", cwd, sizeof(cwd) - 1);
+    if (length <= 0 || static_cast<size_t>(length) >= sizeof(cwd) - 1) return 1;
+    cwd[length] = '\0';
     auto absolute = [cwd](const char *path) {
         return path[0] == '/' ? std::string(path) : std::string(cwd) + "/" + path;
     };
@@ -439,10 +441,9 @@ int patch_first_stage(int argc, char *argv[]) {
             return 1;
         }
     }
-    int fd = open(output.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    int fd = open(output.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_SYNC, 0600);
     if (fd < 0) return 1;
     bool ok = write_all(fd, result.data(), result.size());
-    if (ok && fsync(fd)) ok = false;
     if (close(fd)) ok = false;
     if (!ok) unlink(output.c_str());
     return ok ? 0 : 1;
