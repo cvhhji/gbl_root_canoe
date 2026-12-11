@@ -123,6 +123,7 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
     DEBUG ((EFI_D_ERROR, "Boot menu input is unavailable\n"));
     return FALSE;
   }
+  gST->ConIn->Reset (gST->ConIn, FALSE);
 
 
   Status = gBS->CreateEvent (
@@ -195,7 +196,10 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
   EFI_STATUS Status;
   UINT8      MenuRequested;
+  UINT64     EntryStartedMs;
+  UINT64     EnumerationStartedMs;
 
+  EntryStartedMs = GetTimerCountms ();
 
 
 
@@ -229,14 +233,14 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
 
   AtUiDisableWatchdogs ();
-  MenuRequested = WaitForVolumeUpKey (BOOT_MENU_KEY_TIMEOUT_MS);
-  DEBUG ((EFI_D_INFO, "SFB: power-on volume-up detected=%u\n", MenuRequested));
-
+  DEBUG ((EFI_D_INFO, "SFB: watchdogs ready after %Lu ms\n",
+          GetTimerCountms () - EntryStartedMs));
   Status = SfbMemFixupInstall ();
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "Memory fix-ups incomplete: %r\n", Status));
   }
 
+  EnumerationStartedMs = GetTimerCountms ();
   Status = EnumeratePartitions ();
 
   if (EFI_ERROR (Status)) {
@@ -246,6 +250,13 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   } else {
     UpdatePartitionEntries ();
   }
+
+  DEBUG ((EFI_D_INFO, "SFB: key input ready after %Lu ms, partition scan %Lu ms, generic=%u, window=%u ms\n",
+          GetTimerCountms () - EntryStartedMs,
+          GetTimerCountms () - EnumerationStartedMs,
+          PartitionUsesGenericEnumeration (), BOOT_MENU_KEY_TIMEOUT_MS));
+  MenuRequested = WaitForVolumeUpKey (BOOT_MENU_KEY_TIMEOUT_MS);
+  DEBUG ((EFI_D_INFO, "SFB: power-on volume-up detected=%u\n", MenuRequested));
 
   {
 
@@ -294,6 +305,8 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
 
     SfbInitializeText ();
+    DEBUG ((EFI_D_INFO, "SFB: menu configuration ready after %Lu ms\n",
+            GetTimerCountms () - EntryStartedMs));
     SfbRunStartup ((BOOLEAN)(MenuRequested != 0));
 
 
