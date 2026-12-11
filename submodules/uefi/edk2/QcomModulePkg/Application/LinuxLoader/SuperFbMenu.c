@@ -643,7 +643,7 @@ SfbRunBootMenu (VOID)
   return SfbRunMenuLevel (L"", 0);
 }
 
-STATIC VOID
+VOID
 SfbRunLanguageMenu (VOID)
 {
   UINTN Cursor = SfbIsChinese () ? 1 : 0;
