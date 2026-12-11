@@ -38,9 +38,6 @@ jobs:
         cd toolkit_windows && zip -r ../toolkit_windows.zip . && cd ..
         cd toolkit_android && zip -r ../toolkit_android.zip . && cd ..
         cd magisk_module && zip -r ../magisk_module.zip . && cd ..
-        cd vbmetafixer_linux && zip -r ../vbmetafixer_linux.zip . && cd ..
-        cd vbmetafixer_windows && zip -r ../vbmetafixer_windows.zip . && cd ..
-        cd vbmetafixer_android && zip -r ../vbmetafixer_android.zip . && cd ..
 
     - name: Create Release
       uses: softprops/action-gh-release@v2
@@ -53,6 +50,3 @@ jobs:
           toolkit_windows.zip
           toolkit_android.zip
           magisk_module.zip
-          vbmetafixer_linux.zip
-          vbmetafixer_windows.zip
-          vbmetafixer_android.zip

@@ -31,13 +31,6 @@ dev_target_extract_and_patch:
 	cd dev_targets/extract_and_patch && make patch
 
 
-tools_vbmetafixer_linux:
-	cd tools/vbmetafixer && make build
-tools_vbmetafixer_windows:
-	cd tools/vbmetafixer && make build_windows
-tools_vbmetafixer_android:
-	cd tools/vbmetafixer && make build_android
-
 target_android_app_payload:
 	$(MAKE) -C tools/app_payload export
 
