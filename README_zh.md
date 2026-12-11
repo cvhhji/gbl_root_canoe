@@ -60,7 +60,7 @@
 
 安装时分别选择 **first-stage（init_boot）** 与 `vendor_boot` 修补。WebUI 提供两个独立开关：“修补当前槽位分区”处理活动槽位，“刷写到另一槽位”处理 OTA 目标槽位。OTA 后需要在新固件保留 first-stage 修补时，请重新勾选该项。
 
-first-stage 按 ARM64 函数特征识别原版 `init` 或 root 引导保存的 `init.real`，覆盖官方 fstab 使用的独立密钥校验路径。旧版模块修补过的镜像可重新执行以补齐修复。保留其余 ramdisk 成员和 root 文件；未知或歧义布局会被拒绝。调试模式只生成 `tmp/first_stage_a.img` 或 `tmp/first_stage_b.img`。实际写入前，完整原镜像保存在模块 `backup/`，写后校验失败会尝试恢复。卸载模块或格式化 Data 前请另存备份；卸载不会恢复已修补分区。
+first-stage 按 ARM64 函数特征识别原版 `init` 或 root 引导保存的 `init.real`，覆盖官方 fstab 使用的独立密钥校验路径。旧版模块修补过的镜像可重新执行以补齐修复。保留其余 ramdisk 成员和 root 文件；未知或歧义布局会被拒绝。调试模式只生成 `tmp/first_stage_a.img` 或 `tmp/first_stage_b.img`。模块仅使用本次操作的临时输入执行写入失败恢复，成功后删除临时文件，不保存或迁移镜像备份；卸载不会恢复已修补分区。
 
 ### 2. 使用 PC 工具包 (Linux / Windows)
 

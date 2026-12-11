@@ -599,7 +599,7 @@ run_flash() {
   current_abl=$(partition_path abl "$current_slot")
   ota_source_hash=$(sha256sum "$abl") || { write_state error "$TEXT_EXTRACT_FAILED"; return 1; }
   ota_source_hash=${ota_source_hash%% *}
-  ota_marker=/data/adb/efi-manager/ota-canoe-$target_slot
+  ota_marker=$EFISP_DIR/.ota-canoe-$target_slot
   if [ -f "$ota_marker" ] && [ "$(cat "$ota_marker")" = "$ota_source_hash" ]; then
     write_state error "$TEXT_OTA_DUPLICATE"
     return 1

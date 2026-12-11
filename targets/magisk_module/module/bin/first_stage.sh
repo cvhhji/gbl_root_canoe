@@ -9,25 +9,25 @@ node=/dev/block/by-name/init_boot$slot
 umask 077
 mkdir -p "$MODDIR/tmp" || exit 1
 work=$(mktemp -d "$MODDIR/tmp/first-stage$slot.XXXXXX") || exit 1
-writing=0 committed=0 original_ro= backup_stage=
+writing=0 committed=0 original_ro= keep_work=0
 first_stage_hash() { sha256sum "$1" | awk '{print $1}'; }
 finish() {
   result=$?
   trap - EXIT INT TERM HUP
   if [ "$writing" = 1 ] && [ "$committed" != 1 ]; then
-    if blockdev --setrw "$node" && dd if="$backup" of="$node" bs=4M conv=fsync && sync &&
+    if blockdev --setrw "$node" && dd if="$work/input.img" of="$node" bs=4M conv=fsync && sync &&
       [ "$(first_stage_hash "$node")" = "$before" ]; then
       echo "Restored init_boot$slot after write failure"
     else
-      echo "Restore failed; recovery image: $backup" >&2
+      echo "Restore failed; working files retained: $work" >&2
+      keep_work=1
     fi
     result=1
   fi
   if [ "$original_ro" = 1 ]; then
     blockdev --setro "$node" || result=1
   fi
-  [ -z "$backup_stage" ] || rm -f "$backup_stage"
-  rm -rf "$work"
+  [ "$keep_work" = 1 ] || rm -rf "$work"
   exit "$result"
 }
 trap finish EXIT
@@ -55,22 +55,6 @@ if [ "$after" = "$before" ]; then
   echo "First-stage already patched: init_boot$slot"
   exit 0
 fi
-[ ! -L "$MODDIR/backup" ] || exit 1
-mkdir -p "$MODDIR/backup" || exit 1
-chmod 0700 "$MODDIR/backup" || exit 1
-backup="$MODDIR/backup/init_boot$slot-$before.img"
-[ ! -L "$backup" ] || exit 1
-if [ -e "$backup" ]; then
-  [ -f "$backup" ] && [ "$(first_stage_hash "$backup")" = "$before" ] || exit 1
-else
-  backup_stage="$backup.$$.tmp"
-  [ ! -e "$backup_stage" ] && [ ! -L "$backup_stage" ] || exit 1
-  cp "$work/input.img" "$backup_stage" && [ "$(first_stage_hash "$backup_stage")" = "$before" ] &&
-    mv "$backup_stage" "$backup" || exit 1
-  backup_stage=
-fi
-chmod 0600 "$backup" && sync || exit 1
-echo "First-stage backup: $backup"
 [ "$(first_stage_hash "$node")" = "$before" ] || { echo 'init_boot changed during preparation' >&2; exit 1; }
 original_ro=$(blockdev --getro "$node") || exit 1
 case "$original_ro" in 0 | 1) ;; *) exit 1 ;; esac
