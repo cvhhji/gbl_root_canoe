@@ -2,6 +2,8 @@
 
 umask 077
 . "$MODPATH/bin/operation_lock.sh" || abort "Missing operation lock"
+. "$MODPATH/bin/device_check.sh" || abort "Missing device checks"
+gbl_platform canoe >/dev/null || abort "Unsupported chipset platform"
 efi_operation_acquire || abort "Another boot component operation is running"
 trap efi_operation_release EXIT
 
@@ -247,6 +249,7 @@ fi
 slot_letter=${current_slot_suffix#_}
 
 if [ "$EXTRA_PATCH_MODE" = "vendor_boot" ]; then
+  gbl_vendor_boot_supported || abort "vendor_boot patch is only available on OnePlus devices"
   ui_print "$T_OPT_RUN_VB"
   ui_print "- 当前槽位: $slot_letter"
   if [ ! -x "$MODPATH/bin/patch_tools" ]; then
@@ -341,6 +344,10 @@ while true; do
         abort "abl repo lookup failed"
       fi
       ui_print "$T_ABLREPO_DOWNGRADE"
+      model_product=$(abl_repo_match "$MODPATH" "$RUNTIME_DIR/repo_abl.img" "$ABLREPO_URL") || abort "ABL does not match this device model"
+      ui_print "- ABL: $model_product"
+      abl_size=$(stat -c %s "$RUNTIME_DIR/repo_abl.img") || abort "Cannot read ABL size"
+      [ "$abl_size" -gt 0 ] && [ "$abl_size" -le "$(blockdev --getsize64 "$abl_part")" ] || abort "ABL exceeds partition size"
       if ! blockdev --setrw "$abl_part" >> "$RUNTIME_DIR/flash.log" 2>&1; then
         ui_print "$T_ABL_SETRW_FAIL"
         abort "setrw abl failed"
@@ -350,6 +357,9 @@ while true; do
         abort "downgrade abl failed"
       fi
       sync
+      dd if="$abl_part" of="$RUNTIME_DIR/abl-readback.img" bs=4096 count=$(( (abl_size + 4095) / 4096 )) 2>/dev/null || abort "Cannot read back ABL"
+      head -c "$abl_size" "$RUNTIME_DIR/abl-readback.img" >"$RUNTIME_DIR/abl-prefix.img" || abort "Cannot verify ABL"
+      cmp -s "$RUNTIME_DIR/repo_abl.img" "$RUNTIME_DIR/abl-prefix.img" || abort "ABL readback mismatch"
       ui_print "$T_ABLREPO_OK"
     fi
 

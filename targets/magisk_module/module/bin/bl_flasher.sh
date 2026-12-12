@@ -8,6 +8,7 @@ if [ -z "$MODDIR" ]; then
 fi
 
 . "$MODDIR/bin/operation_lock.sh" || exit 1
+. "$MODDIR/bin/device_check.sh" || exit 1
 
 export MODPATH=$MODDIR
 export BINDIR=$MODDIR/bin
@@ -471,6 +472,10 @@ exec_patch_by_args() (
   arg_str="$1"
   slot_override="$2"
   validate_patch_args "$arg_str" || return 1
+  gbl_platform canoe >/dev/null || { write_log 'Unsupported chipset platform'; return 1; }
+  case ",$arg_str," in
+  *,vendor_boot=1,*) gbl_vendor_boot_supported || { write_log 'vendor_boot patch is only available on OnePlus devices'; return 1; } ;;
+  esac
   arg_vendor_boot=0
   arg_first_stage=0
   arg_debug=0
@@ -540,6 +545,7 @@ run_flash() {
   trap cleanup_lock EXIT
   trap 'exit 1' INT TERM HUP
   : > "$LOG_FILE"
+  gbl_platform canoe >/dev/null || { write_state error 'Unsupported chipset platform'; return 1; }
 
   if [ "$base_mode" = "update-bds-tools" ]; then
     write_state running "$TEXT_UPDATING_BDS_TOOLS"
@@ -693,6 +699,7 @@ run_patch() {
   trap cleanup_lock EXIT
   trap 'exit 1' INT TERM HUP
   : > "$LOG_FILE"
+  gbl_platform canoe >/dev/null || { write_state error 'Unsupported chipset platform'; return 1; }
 
   current_slot=$(detect_current_slot)
   [ -z "$current_slot" ] && { write_log "$TEXT_NO_SLOT"; write_state error "$TEXT_NO_SLOT"; exit 1; }

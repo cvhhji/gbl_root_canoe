@@ -53,7 +53,7 @@ def export(args):
                     raise ValueError('Missing module checksum: ' + name)
                 entries['BDS.efi' if name == 'bds.efi' else name] = data
     required = {'BDS.efi', 'module.prop', 'bin/bl_flasher.sh', 'bin/first_stage.sh',
-                'bin/patch_tools', 'bin/patch_abl', 'bin/extractfv', 'efisp/BOOTENTRIES',
+                'bin/patch_tools', 'bin/patch_abl', 'bin/extractfv', 'bin/device_check.sh', 'efisp/BOOTENTRIES',
                 'efisp/tools/ENTRIES', 'efisp/tools/RebootTools.efi',
                 'efisp/tools/BLTools.efi', 'efisp/tools/ArbTools.efi'}
     if not required.issubset(entries):
