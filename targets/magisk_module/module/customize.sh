@@ -9,6 +9,28 @@ trap efi_operation_release EXIT
 
 export KSU_MODULE=${KSU_MODULE:-fake_bl_efisp}
 
+run_install_step() {
+  : >"$RUNTIME_DIR/flash.log"
+  "$@" >>"$RUNTIME_DIR/install.log" 2>&1
+  install_result=$?
+  [ ! -s "$RUNTIME_DIR/flash.log" ] || cat "$RUNTIME_DIR/flash.log" >>"$RUNTIME_DIR/install.log"
+  return "$install_result"
+}
+
+prepare_menu_settings() (
+  [ ! -L "$EFISP_DIR/settings.fat" ] || exit 1
+  stage="$EFISP_DIR/settings.fat.new-$$"
+  [ ! -e "$stage" ] && [ ! -L "$stage" ] || exit 1
+  trap 'rm -f "$stage"' EXIT
+  if [ -e "$EFISP_DIR/settings.fat" ]; then
+    "$MODPATH/bin/hawi_image" check-settings "$EFISP_DIR/settings.fat" && exit 0
+    "$MODPATH/bin/hawi_image" repair-settings "$EFISP_DIR/settings.fat" "$stage" || exit 1
+  else
+    "$MODPATH/bin/hawi_image" settings "$stage" || exit 1
+  fi
+  "$MODPATH/bin/hawi_image" check-settings "$stage" && mv "$stage" "$EFISP_DIR/settings.fat"
+)
+
 read_volume_key() {
   case "$(timeout 0.5 getevent -l 2>/dev/null)" in
     *KEY_VOLUMEUP*) echo up ;;
@@ -180,9 +202,7 @@ fi
 
 ui_print "$T_VERIFY"
 _model=$(getprop ro.product.model 2>/dev/null)
-_name=$(getprop ro.product.name 2>/dev/null)
-_inc=$(getprop ro.build.version.incremental 2>/dev/null)
-ui_print "$T_DEVICE_OK $_model / $_name / $_inc"
+ui_print "$T_DEVICE_OK $_model"
 ui_print "$T_PERM"
 
 set_perm_recursive "$MODPATH/bin" 0 0 0755 0755
@@ -195,6 +215,7 @@ RUNTIME_DIR=$MODPATH/tmp
 PERSIST_MNT=/mnt/vendor/persist
 EFISP_DIR=$PERSIST_MNT/efisp
 mkdir -p "$RUNTIME_DIR" || abort "Cannot create module runtime directory"
+: >"$RUNTIME_DIR/install.log"
 
 
 ui_print ""
@@ -206,7 +227,7 @@ while true; do
   case "$first_stage_key" in
   up)
     ui_print "$T_FIRST_STAGE_RUN"
-    sh "$MODPATH/bin/bl_flasher.sh" patch first_stage=1 || abort "$T_PATCH_FAIL"
+    run_install_step sh "$MODPATH/bin/bl_flasher.sh" patch first_stage=1 || abort "$T_PATCH_FAIL"
     ui_print "$T_FIRST_STAGE_DONE"
     break
     ;;
@@ -256,7 +277,7 @@ if [ "$EXTRA_PATCH_MODE" = "vendor_boot" ]; then
     ui_print "$T_BIN_FAIL: patch_tools binary not found!"
     abort "patch_tools missing"
   fi
-  "$MODPATH/bin/patch_tools" patch_vendor "$slot_letter"
+  run_install_step "$MODPATH/bin/patch_tools" patch_vendor "$slot_letter"
   ret=$?
   if [ "$ret" -ne 0 ]; then
     ui_print "$T_BIN_FAIL (vendor_boot ret:$ret)"
@@ -313,6 +334,9 @@ while true; do
       ui_print "$T_NO_SLOT"
       abort "slot detection failed"
     fi
+    grep -q " $PERSIST_MNT " /proc/mounts || abort "$T_PERSIST_NOT_MOUNTED"
+    mkdir -p "$EFISP_DIR" || abort "$T_EFISP_DIR_FAIL"
+    run_install_step prepare_menu_settings || abort "$T_PATCH_FAIL: settings.fat"
     abl_part="$BY_NAME_DIR/abl$current_slot"
     rm -f "$RUNTIME_DIR/LinuxLoader.efi" "$RUNTIME_DIR/patched.efi"
     if ! "$MODPATH/bin/extractfv" -o "$RUNTIME_DIR" -v "$abl_part" >> "$RUNTIME_DIR/extract.log" 2>&1 ||
@@ -404,19 +428,5 @@ while true; do
   fi
 done
 
-
-if grep -q ' /mnt/vendor/persist ' /proc/mounts && [ -s /mnt/vendor/persist/efisp/boot.efi ]; then
-  if [ -e "$EFISP_DIR/settings.fat" ]; then
-    if ! "$MODPATH/bin/hawi_image" check-settings "$EFISP_DIR/settings.fat"; then
-      "$MODPATH/bin/hawi_image" repair-settings "$EFISP_DIR/settings.fat" "$RUNTIME_DIR/settings-repaired.fat" &&
-        "$MODPATH/bin/hawi_image" check-settings "$RUNTIME_DIR/settings-repaired.fat" &&
-        mv "$RUNTIME_DIR/settings-repaired.fat" "$EFISP_DIR/settings.fat" || abort "Cannot repair settings records; original retained"
-    fi
-  else
-    "$MODPATH/bin/hawi_image" settings "$RUNTIME_DIR/settings.fat" &&
-      mv "$RUNTIME_DIR/settings.fat" "$EFISP_DIR/settings.fat" || abort "Cannot create settings file"
-  fi
-  [ -s "$EFISP_DIR/MENU.ID" ] || cat /proc/sys/kernel/random/uuid >"$EFISP_DIR/MENU.ID" || abort "Cannot initialize menu settings"
-fi
 
 rm -rf "$MODPATH/ablrepo"

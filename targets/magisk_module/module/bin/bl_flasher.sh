@@ -180,7 +180,7 @@ clean_workdir() {
   for _f in "$RUNTIME_DIR"/*; do
     [ -e "$_f" ] || continue
     case "${_f##*/}" in
-      flash.pid|state|message|updated|task_id|flash.log|flash.lock|first_stage_a.img|first_stage_b.img) ;;
+      flash.pid|state|message|updated|task_id|flash.log|install.log|flash.lock|first_stage_a.img|first_stage_b.img) ;;
       *) rm -rf "$_f" ;;
     esac
   done
