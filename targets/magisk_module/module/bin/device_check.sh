@@ -12,6 +12,7 @@ gbl_platform() (
   esac
   [ "$detected" = "$expected" ] || return 1
   printf '%s\n' "$soc"
+  return 0
 )
 
 gbl_vendor_boot_supported() {
