@@ -1,23 +1,8 @@
-/*
- * Persistent settings for the super-fastboot boot menu.
- *
- * The firmware refuses EFI variables it does not already know about, so the
- * menu keeps its two settings in the EFI System Partition instead. Only the
- * last megabyte of that partition is safe to write, so the store sits at the
- * very end of it: two 1 KiB NUL-padded ASCII records, back to back, ending on
- * the partition's last byte.
- *
- *   [ ... file system ... | 1 MiB scratch ... | rec 0 | rec 1 ] end of ESP
- *
- * Nothing here goes through the file system: the records must survive the ESP
- * being written by an operating system that knows nothing about them, and a
- * file would not.
- *
- * Copyright (c) 2026, contributors to the canoe ABL tree.
- * SPDX-License-Identifier: BSD-3-Clause
- */
+/* Copyright (c) 2026, contributors to the canoe ABL tree.
+ * SPDX-License-Identifier: BSD-3-Clause */
 
 #include "SuperFbMenu.h"
+#include <Library/SfbConfigStore.h>
 
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -29,22 +14,22 @@
 #include <Protocol/BlockIo.h>
 #include <Protocol/PartitionInfo.h>
 
-/* Keeps the translation unit legal when the feature is compiled out. */
+
 CONST CHAR8 *gSfbStoreModuleTag = "SuperFbStore";
 
 #define SFB_STORE_BYTES  (SFB_STORE_SLOT_BYTES * SFB_STORE_SLOTS)
 
-/* Refuse anything too small to have the megabyte of slack we were promised. */
+
 #define SFB_STORE_MIN_PARTITION_BYTES  SIZE_1MB
 
-/* Sanity bounds on a GPT header before its contents are believed. */
+
 #define SFB_GPT_MAX_ENTRIES     512
 #define SFB_GPT_MIN_ENTRY_SIZE  128
 #define SFB_GPT_MAX_ENTRY_SIZE  4096
 
 typedef struct {
   EFI_BLOCK_IO_PROTOCOL  *BlockIo;
-  /* Absolute byte offset of the first store record on BlockIo's media. */
+
   UINT64                 Offset;
   BOOLEAN                Resolved;
   BOOLEAN                Failed;
@@ -52,12 +37,12 @@ typedef struct {
 
 STATIC SFB_STORE_LOCATION  mSfbStore = { NULL, 0, FALSE, FALSE };
 
-/* ---- finding the EFI System Partition ----------------------------------- */
 
-/*
- * Read Blocks starting at Lba into a freshly allocated, IoAlign-correct buffer.
- * Caller releases it with FreeAlignedPages () and the same page count.
- */
+
+
+
+
+
 STATIC
 EFI_STATUS
 SfbReadBlocks (IN EFI_BLOCK_IO_PROTOCOL  *BlockIo,
@@ -93,18 +78,18 @@ SfbReadBlocks (IN EFI_BLOCK_IO_PROTOCOL  *BlockIo,
   return Status;
 }
 
-/* The GPT name the platform gives its EFI System Partition. */
+
 #define SFB_ESP_PARTITION_NAME  L"efisp"
 
 #define SFB_ESP_NO_MATCH    0
 #define SFB_ESP_BY_TYPE     1
 #define SFB_ESP_BY_NAME     2
 
-/*
- * How well an entry answers to "the ESP". PartitionName is a fixed-width field
- * and is not required to be NUL terminated, so it is copied out before being
- * compared as a string.
- */
+
+
+
+
+
 STATIC
 UINTN
 SfbRankEspEntry (IN CONST EFI_PARTITION_ENTRY *Entry)
@@ -118,8 +103,8 @@ SfbRankEspEntry (IN CONST EFI_PARTITION_ENTRY *Entry)
     return SFB_ESP_BY_NAME;
   }
 
-  /* Fallback for a table that names it something else: the type GUID is what
-   * makes a partition an ESP in the first place. */
+
+
   if (CompareGuid (&Entry->PartitionTypeGUID, &gEfiPartTypeSystemPartGuid)) {
     return SFB_ESP_BY_TYPE;
   }
@@ -127,13 +112,13 @@ SfbRankEspEntry (IN CONST EFI_PARTITION_ENTRY *Entry)
   return SFB_ESP_NO_MATCH;
 }
 
-/*
- * Look for the EFI System Partition in Disk's GPT. On success the partition's
- * last byte, exclusive, is returned as an absolute offset on Disk.
- *
- * The named partition wins over a merely ESP-typed one, so a table holding both
- * still resolves to the one the platform means.
- */
+
+
+
+
+
+
+
 STATIC
 EFI_STATUS
 SfbFindEspInGpt (IN EFI_BLOCK_IO_PROTOCOL *Disk, OUT UINT64 *PartitionEnd)
@@ -206,7 +191,7 @@ SfbFindEspInGpt (IN EFI_BLOCK_IO_PROTOCOL *Disk, OUT UINT64 *PartitionEnd)
     Status = EFI_SUCCESS;
     Best = Rank;
 
-    /* Nothing outranks the partition the platform actually named. */
+
     if (Best == SFB_ESP_BY_NAME) {
       break;
     }
@@ -221,10 +206,10 @@ Done:
   return Status;
 }
 
-/*
- * Second way in, for platforms whose storage stack hands out partitions but no
- * readable GPT: ask the partition handles themselves what they are.
- */
+
+
+
+
 STATIC
 EFI_STATUS
 SfbFindEspByPartitionInfo (OUT EFI_BLOCK_IO_PROTOCOL **BlockIo,
@@ -272,7 +257,7 @@ SfbFindEspByPartitionInfo (OUT EFI_BLOCK_IO_PROTOCOL **BlockIo,
       continue;
     }
 
-    /* Addressed relative to the partition, so its end is the media's end. */
+
     *BlockIo = Candidate;
     *PartitionEnd = Bytes;
     Status = EFI_SUCCESS;
@@ -284,7 +269,7 @@ SfbFindEspByPartitionInfo (OUT EFI_BLOCK_IO_PROTOCOL **BlockIo,
   return Status;
 }
 
-/* Resolve once and remember the answer, good or bad. */
+
 STATIC
 EFI_STATUS
 SfbResolveStore (VOID)
@@ -302,8 +287,8 @@ SfbResolveStore (VOID)
     return EFI_NOT_FOUND;
   }
 
-  /* Whole disks first: reading the GPT ourselves works even where nothing has
-   * published partition metadata. */
+
+
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid,
                                     NULL, &Count, &Handles);
   if (!EFI_ERROR (Status) && Handles != NULL) {
@@ -339,7 +324,7 @@ SfbResolveStore (VOID)
 
   if (mSfbStore.BlockIo->Media->ReadOnly) {
     DEBUG ((EFI_D_ERROR, "SFB: ESP media is read only\n"));
-    /* Still usable for reads, so this is not a resolution failure. */
+
   }
 
   mSfbStore.Offset = PartitionEnd - SFB_STORE_BYTES;
@@ -351,16 +336,16 @@ SfbResolveStore (VOID)
   return EFI_SUCCESS;
 }
 
-/* ---- record access ------------------------------------------------------ */
 
-/*
- * The store is not block aligned in general - a 4 KiB sector device puts both
- * records inside one block - so every access works on the whole run of blocks
- * that covers it, and a write is a read-modify-write of that run.
- *
- * On success *Buffer holds the blocks, *Skip is where the store starts inside
- * them, and *Lba / *Blocks describe where they came from.
- */
+
+
+
+
+
+
+
+
+
 STATIC
 EFI_STATUS
 SfbMapStoreBlocks (OUT VOID      **Buffer,
@@ -386,8 +371,8 @@ SfbMapStoreBlocks (OUT VOID      **Buffer,
   return SfbReadBlocks (mSfbStore.BlockIo, *Lba, *Blocks, Buffer, Pages);
 }
 
-EFI_STATUS
-SfbStoreRead (IN UINTN Slot, OUT CHAR8 *Out, IN UINTN OutBytes)
+STATIC EFI_STATUS
+SfbLegacyStoreRead (IN UINTN Slot, OUT CHAR8 *Out, IN UINTN OutBytes)
 {
   EFI_STATUS  Status;
   VOID        *Buffer = NULL;
@@ -411,8 +396,8 @@ SfbStoreRead (IN UINTN Slot, OUT CHAR8 *Out, IN UINTN OutBytes)
 
   Record = (CONST CHAR8 *)Buffer + Skip + Slot * SFB_STORE_SLOT_BYTES;
 
-  /* Never-written media is whatever the flash was left as, so nothing beyond
-   * the record's own bounds is trusted and the copy is terminated by us. */
+
+
   for (Index = 0;
        Index < SFB_STORE_SLOT_BYTES && Index < OutBytes - 1;
        Index++) {
@@ -421,8 +406,8 @@ SfbStoreRead (IN UINTN Slot, OUT CHAR8 *Out, IN UINTN OutBytes)
     if (Ch == '\0' || Ch == '\r' || Ch == '\n') {
       break;
     }
-    /* Printable 7-bit only: a record is text by definition, and this keeps
-     * garbage from reaching the console or the path handling. */
+
+
     if (Ch < 0x20 || (UINT8)Ch > 0x7e) {
       Index = 0;
       break;
@@ -437,62 +422,93 @@ SfbStoreRead (IN UINTN Slot, OUT CHAR8 *Out, IN UINTN OutBytes)
   return EFI_SUCCESS;
 }
 
+STATIC EFI_STATUS
+SfbFileStore (IN UINTN Slot, IN OUT CHAR8 *Record, IN BOOLEAN Write)
+{
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs = NULL;
+  EFI_FILE_PROTOCOL *Root = NULL;
+  EFI_FILE_PROTOCOL *File = NULL;
+  EFI_STATUS Status;
+  EFI_STATUS CloseStatus;
+  CHAR8 Marker[11];
+  CHAR8 Verified[SFB_STORE_SLOT_BYTES];
+  UINTN Bytes = sizeof (Marker);
+  UINT64 Size = 0;
+
+  Status = SfbConfigStoreGetFs (&Fs, NULL);
+  if (EFI_ERROR (Status)) {
+    Status = SfbConfigStoreMount ();
+    if (!EFI_ERROR (Status)) Status = SfbConfigStoreGetFs (&Fs, NULL);
+  }
+  if (EFI_ERROR (Status) || Fs == NULL) return EFI_ERROR (Status) ? Status : EFI_NOT_FOUND;
+  Status = Fs->OpenVolume (Fs, &Root);
+  if (EFI_ERROR (Status) || Root == NULL) return EFI_ERROR (Status) ? Status : EFI_DEVICE_ERROR;
+  Status = Root->Open (Root, &File, L"\\STORE.ID", EFI_FILE_MODE_READ, 0);
+  if (!EFI_ERROR (Status) && File != NULL) {
+    Status = File->Read (File, &Bytes, Marker);
+    CloseStatus = File->Close (File);
+    File = NULL;
+    if (!EFI_ERROR (Status)) Status = CloseStatus;
+    if (!EFI_ERROR (Status) && (Bytes != 10 || CompareMem (Marker, "HAWISTORE1", 10) != 0))
+      Status = EFI_VOLUME_CORRUPTED;
+  } else if (!EFI_ERROR (Status)) Status = EFI_DEVICE_ERROR;
+  if (!EFI_ERROR (Status))
+    Status = Root->Open (Root, &File, L"\\SETTINGS.BIN",
+                         EFI_FILE_MODE_READ | (Write ? EFI_FILE_MODE_WRITE : 0), 0);
+  Root->Close (Root);
+  if (EFI_ERROR (Status) || File == NULL) return EFI_ERROR (Status) ? Status : EFI_DEVICE_ERROR;
+  Status = File->SetPosition (File, MAX_UINT64);
+  if (!EFI_ERROR (Status)) Status = File->GetPosition (File, &Size);
+  if (!EFI_ERROR (Status) && Size != SFB_STORE_SLOT_BYTES * SFB_STORE_SLOTS)
+    Status = EFI_VOLUME_CORRUPTED;
+  if (!EFI_ERROR (Status)) Status = File->SetPosition (File, Slot * SFB_STORE_SLOT_BYTES);
+  Bytes = SFB_STORE_SLOT_BYTES;
+  if (!EFI_ERROR (Status)) {
+    Status = Write ? File->Write (File, &Bytes, Record) : File->Read (File, &Bytes, Record);
+    if (!EFI_ERROR (Status) && Bytes != SFB_STORE_SLOT_BYTES) Status = EFI_DEVICE_ERROR;
+  }
+  if (!EFI_ERROR (Status) && Write) {
+    Status = File->Flush (File);
+    if (!EFI_ERROR (Status)) Status = File->SetPosition (File, Slot * SFB_STORE_SLOT_BYTES);
+    Bytes = sizeof (Verified);
+    if (!EFI_ERROR (Status)) Status = File->Read (File, &Bytes, Verified);
+    if (!EFI_ERROR (Status) && (Bytes != sizeof (Verified) ||
+        CompareMem (Verified, Record, sizeof (Verified)) != 0)) Status = EFI_DEVICE_ERROR;
+  }
+  CloseStatus = File->Close (File);
+  return EFI_ERROR (Status) ? Status : CloseStatus;
+}
+
+EFI_STATUS
+SfbStoreRead (IN UINTN Slot, OUT CHAR8 *Out, IN UINTN OutBytes)
+{
+  CHAR8 Record[SFB_STORE_SLOT_BYTES];
+  UINTN Index;
+  EFI_STATUS Status;
+  if (Slot >= SFB_STORE_SLOTS || Out == NULL || OutBytes == 0) return EFI_INVALID_PARAMETER;
+  Out[0] = '\0';
+  Status = SfbFileStore (Slot, Record, FALSE);
+  if (EFI_ERROR (Status) || Record[0] == '\0')
+    return SfbLegacyStoreRead (Slot, Out, OutBytes);
+  for (Index = 0; Index < SFB_STORE_SLOT_BYTES && Index < OutBytes - 1; Index++) {
+    CHAR8 Ch = Record[Index];
+    if (Ch == '\0' || Ch == '\r' || Ch == '\n') break;
+    if (Ch < 0x20 || (UINT8)Ch > 0x7e) { Index = 0; break; }
+    Out[Index] = Ch;
+  }
+  Out[Index] = '\0';
+  return EFI_SUCCESS;
+}
+
 EFI_STATUS
 SfbStoreWrite (IN UINTN Slot, IN CONST CHAR8 *Text)
 {
-  EFI_STATUS  Status;
-  VOID        *Buffer = NULL;
-  UINTN       Pages = 0;
-  EFI_LBA     Lba = 0;
-  UINTN       Blocks = 0;
-  UINTN       Skip = 0;
-  CHAR8       *Record;
-  UINTN       Length;
-
-  if (Slot >= SFB_STORE_SLOTS) {
-    return EFI_INVALID_PARAMETER;
-  }
-
+  CHAR8 Record[SFB_STORE_SLOT_BYTES];
+  UINTN Length;
+  if (Slot >= SFB_STORE_SLOTS || Text == NULL) return EFI_INVALID_PARAMETER;
   Length = AsciiStrLen (Text);
-  if (Length >= SFB_STORE_SLOT_BYTES) {
-    return EFI_BAD_BUFFER_SIZE;
-  }
-
-  Status = SfbMapStoreBlocks (&Buffer, &Pages, &Lba, &Blocks, &Skip);
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-
-  if (mSfbStore.BlockIo->Media->ReadOnly) {
-    FreeAlignedPages (Buffer, Pages);
-    return EFI_WRITE_PROTECTED;
-  }
-
-  /* Only this slot changes; the other one and the rest of the blocks are put
-   * back exactly as they were read. */
-  Record = (CHAR8 *)Buffer + Skip + Slot * SFB_STORE_SLOT_BYTES;
-  ZeroMem (Record, SFB_STORE_SLOT_BYTES);
+  if (Length >= sizeof (Record)) return EFI_BAD_BUFFER_SIZE;
+  ZeroMem (Record, sizeof (Record));
   CopyMem (Record, Text, Length);
-
-  Status = mSfbStore.BlockIo->WriteBlocks (mSfbStore.BlockIo,
-                                           mSfbStore.BlockIo->Media->MediaId,
-                                           Lba,
-                                           Blocks *
-                                             mSfbStore.BlockIo->Media->BlockSize,
-                                           Buffer);
-  if (EFI_ERROR (Status)) {
-    DEBUG ((EFI_D_ERROR, "SFB: store write failed: %r\n", Status));
-  } else {
-    /* Flushing matters: the user may power the device off the moment the menu
-     * hands over to the image it just recorded. */
-    Status = mSfbStore.BlockIo->FlushBlocks (mSfbStore.BlockIo);
-    if (EFI_ERROR (Status)) {
-      DEBUG ((EFI_D_ERROR, "SFB: store flush failed: %r\n", Status));
-    }
-  }
-
-  FreeAlignedPages (Buffer, Pages);
-
-  return Status;
+  return SfbFileStore (Slot, Record, TRUE);
 }
-

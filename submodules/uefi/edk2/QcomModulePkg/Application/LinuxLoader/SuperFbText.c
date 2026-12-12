@@ -13,6 +13,32 @@ STATIC CONST struct {
   CONST CHAR16 *English;
   CONST CHAR16 *Chinese;
 } mText[] = {
+  { L"Boot Entries Management", L"启动项管理" },
+  { L"Boot Entries Management >", L"启动项管理 >" },
+  { L"Boot Entries Priority", L"启动项顺序" },
+  { L"Boot Entries Priority >", L"启动项顺序 >" },
+  { L"Boot order, first is tried first. Pick one to move.", L"按列表顺序尝试启动，选择要移动的启动项。" },
+  { L"Moving the marked entry.", L"移动已标记的启动项。" },
+  { L"Vol Up/Down: move entry   Power: done", L"音量键：调整顺序   电源键：完成" },
+  { L"Pick an entry to delete.", L"选择要删除的启动项。" },
+  { L"Delete boot entry", L"删除启动项" },
+  { L"Delete", L"删除" },
+  { L"Keep", L"保留" },
+  { L"No boot entries", L"没有启动项" },
+  { L"Could not store the boot entries", L"无法保存启动项" },
+  { L"Config Store", L"菜单配置存储" },
+  { L"Config store (%a)", L"菜单配置存储（%a）" },
+  { L"Export Config Store", L"导出菜单配置存储" },
+  { L"Export Config Store >", L"导出菜单配置存储 >" },
+  { L"Could not export the config store", L"无法导出菜单配置存储" },
+  { L"the config store", L"菜单配置存储" },
+  { L"Partition: %s (%a)", L"分区：%s（%a）" },
+  { L"Whole LUN %u (%a)", L"整个 LUN %u（%a）" },
+  { L"Boot", L"启动" },
+  { L"Added, but could not be stored", L"已添加，但未能保存" },
+  { L"Already listed or list full", L"启动项已存在或列表已满" },
+  { L"Menu too deep", L"菜单层数过多" },
+  { L"Simplified Chinese", L"简体中文" },
   { L"Android", L"安卓" },
   { L"Android backup", L"安卓备份" },
   { L"Android Tools", L"安卓工具" },
@@ -204,7 +230,6 @@ STATIC UINTN mLeft;
 STATIC UINTN mTop;
 STATIC UINTN mWidth;
 STATIC UINTN mHeight;
-STATIC CHAR8 mLanguageId[40];
 STATIC EFI_GRAPHICS_OUTPUT_BLT_PIXEL mPixels[64 * 64];
 
 STATIC VOID EFIAPI SfbProtocolOutput (IN CONST CHAR16 *Text);
@@ -214,64 +239,10 @@ STATIC BOOT_MENU_TEXT mTextProtocol = {
   1, SfbText, SfbTextLines, SfbClearScreen, SfbProtocolOutput, SfbDrawRow
 };
 
-STATIC VOID
-SfbReadLanguageId (VOID)
-{
-  EFI_HANDLE *Volumes = NULL;
-  UINTN Count = 0;
-  UINTN Index;
-  UINTN Pass;
-
-  if (EFI_ERROR (SfbLocateVolumes (&Volumes, &Count))) {
-    return;
-  }
-  for (Pass = 0; Pass < 2 && mLanguageId[0] == '\0'; Pass++) {
-    for (Index = 0; Index < Count; Index++) {
-      EFI_FILE_PROTOCOL *Root = NULL;
-      EFI_FILE_PROTOCOL *File = NULL;
-      CHAR16 Path[40];
-      CHAR8 Id[40];
-      UINTN Bytes = sizeof (Id) - 1;
-      UINTN Char;
-      EFI_STATUS Status;
-
-      if (SfbIsExt4Volume (Volumes[Index]) != (BOOLEAN)(Pass == 0) ||
-          EFI_ERROR (SfbOpenVolumeRoot (Volumes[Index], &Root))) {
-        continue;
-      }
-      UnicodeSPrint (Path, sizeof (Path), L"%s\\MENU.ID",
-                      SfbVolumeRootPrefix (Volumes[Index]));
-      Status = Root->Open (Root, &File, Path, EFI_FILE_MODE_READ, 0);
-      if (!EFI_ERROR (Status)) {
-        Status = File->Read (File, &Bytes, Id);
-        File->Close (File);
-        if (!EFI_ERROR (Status) && (Bytes == 36 || (Bytes == 37 && Id[36] == '\n'))) {
-          for (Char = 0; Char < 36; Char++) {
-            if (!((Id[Char] >= '0' && Id[Char] <= '9') ||
-                  (Id[Char] >= 'a' && Id[Char] <= 'f') || Id[Char] == '-')) {
-              break;
-            }
-          }
-          if (Char == 36) {
-            CopyMem (mLanguageId, Id, 36);
-            mLanguageId[36] = '\0';
-          }
-        }
-      }
-      Root->Close (Root);
-      if (mLanguageId[0] != '\0') {
-        break;
-      }
-    }
-  }
-  FreePool (Volumes);
-}
-
 VOID
 SfbInitializeText (VOID)
 {
   CHAR8 Saved[64];
-  CHAR8 Expected[64];
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel;
 
   if (mInitialized) {
@@ -307,11 +278,9 @@ SfbInitializeText (VOID)
   mHeight = 4 * 20 * mScale;
   mLeft = (mGraphics->Mode->Info->HorizontalResolution - mWidth) / 2;
   mTop = (mGraphics->Mode->Info->VerticalResolution - mHeight) / 2;
-  SfbReadLanguageId ();
-  if (mLanguageId[0] != '\0' &&
-      !EFI_ERROR (SfbStoreRead (SFB_STORE_LANGUAGE, Saved, sizeof (Saved)))) {
-    AsciiSPrint (Expected, sizeof (Expected), "SFBL2|zh|%a", mLanguageId);
-    mChinese = (BOOLEAN)(AsciiStrCmp (Saved, Expected) == 0);
+  if (!EFI_ERROR (SfbStoreRead (SFB_STORE_LANGUAGE, Saved, sizeof (Saved)))) {
+    mChinese = (BOOLEAN)(AsciiStrCmp (Saved, "SFBL3|zh") == 0 ||
+                 (AsciiStrnCmp (Saved, "SFBL2|zh|", 9) == 0 && AsciiStrLen (Saved) == 45));
   }
 }
 
@@ -383,11 +352,7 @@ SfbSetChinese (IN BOOLEAN Chinese)
     return EFI_UNSUPPORTED;
   }
   mChinese = Chinese;
-  if (mLanguageId[0] == '\0') {
-    return EFI_NOT_FOUND;
-  }
-  AsciiSPrint (Record, sizeof (Record), "SFBL2|%a|%a",
-                Chinese ? "zh" : "en", mLanguageId);
+  AsciiSPrint (Record, sizeof (Record), "SFBL3|%a", Chinese ? "zh" : "en");
   return SfbStoreWrite (SFB_STORE_LANGUAGE, Record);
 }
 

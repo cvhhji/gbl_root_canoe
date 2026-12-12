@@ -69,11 +69,11 @@ if [ "$LANG" = "zh" ]; then
   T_FIRST_STAGE_ASK="是否修补 first-stage（init_boot）？"
   T_FIRST_STAGE_RUN="- 正在修补当前槽位 first-stage..."
   T_FIRST_STAGE_DONE="first-stage 修补完成"
-  T_OPT_ASK="是否修补 vendor_boot 分区？"
+  T_OPT_ASK="是否启用 oplus_secure_guard_new（vendor_boot）？仅限一加设备。"
   T_OPT_UP_YES="音量上 = 启用修补"
   T_OPT_DOWN_SKIP="音量下 = 跳过修补"
-  T_OPT_RUN_VB="- 开始执行vendor_boot修补..."
-  T_OPT_FINISH_VB="vendor_boot修补执行完成"
+  T_OPT_RUN_VB="- 开始屏蔽 oplus_secure_guard_new（vendor_boot）..."
+  T_OPT_FINISH_VB="oplus_secure_guard_new（vendor_boot）屏蔽完成"
   T_OPT_SKIP="已跳过额外修补步骤"
   T_BIN_FAIL="执行失败！"
   T_STOCK_ABL_ASK="请确认当前槽位的 ABL 是否为官方原厂 ABL"
@@ -124,11 +124,11 @@ else
   T_FIRST_STAGE_ASK="Patch first-stage (init_boot)?"
   T_FIRST_STAGE_RUN="- Patching first-stage in the current slot..."
   T_FIRST_STAGE_DONE="First-stage patch completed"
-  T_OPT_ASK="Patch the vendor_boot partition?"
+  T_OPT_ASK="Enable oplus_secure_guard_new (vendor_boot)? OnePlus devices only."
   T_OPT_UP_YES="Vol+ = Enable patches"
   T_OPT_DOWN_SKIP="Vol‑ = Skip patches"
-  T_OPT_RUN_VB="- Running vendor_boot patch binary..."
-  T_OPT_FINISH_VB="vendor_boot patch finished"
+  T_OPT_RUN_VB="- Blocking oplus_secure_guard_new (vendor_boot)..."
+  T_OPT_FINISH_VB="oplus_secure_guard_new (vendor_boot) blocked"
   T_OPT_SKIP="Extra patch skipped"
   T_BIN_FAIL="Binary execution failed!"
   T_STOCK_ABL_ASK="Is the ABL in the current slot an official stock image?"
@@ -257,7 +257,7 @@ if [ "$EXTRA_PATCH_MODE" = "vendor_boot" ]; then
   ret=$?
   if [ "$ret" -ne 0 ]; then
     ui_print "$T_BIN_FAIL (vendor_boot ret:$ret)"
-    abort "vendor_boot patch failed"
+    abort "oplus_secure_guard_new (vendor_boot) patch failed"
   fi
   ui_print "$T_OPT_FINISH_VB"
 
@@ -397,7 +397,11 @@ done
 
 if grep -q ' /mnt/vendor/persist ' /proc/mounts && [ -s /mnt/vendor/persist/efisp/boot.efi ]; then
   if [ -e "$EFISP_DIR/settings.fat" ]; then
-    "$MODPATH/bin/hawi_image" check-settings "$EFISP_DIR/settings.fat" || abort "Invalid settings file; original retained"
+    if ! "$MODPATH/bin/hawi_image" check-settings "$EFISP_DIR/settings.fat"; then
+      "$MODPATH/bin/hawi_image" repair-settings "$EFISP_DIR/settings.fat" "$RUNTIME_DIR/settings-repaired.fat" &&
+        "$MODPATH/bin/hawi_image" check-settings "$RUNTIME_DIR/settings-repaired.fat" &&
+        mv "$RUNTIME_DIR/settings-repaired.fat" "$EFISP_DIR/settings.fat" || abort "Cannot repair settings records; original retained"
+    fi
   else
     "$MODPATH/bin/hawi_image" settings "$RUNTIME_DIR/settings.fat" &&
       mv "$RUNTIME_DIR/settings.fat" "$EFISP_DIR/settings.fat" || abort "Cannot create settings file"

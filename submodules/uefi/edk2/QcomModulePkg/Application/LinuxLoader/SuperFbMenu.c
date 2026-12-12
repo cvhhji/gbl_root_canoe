@@ -218,7 +218,8 @@ SfbReportStatus (IN CONST CHAR16 *What, IN EFI_STATUS Status)
   CHAR16 StatusText[80];
   SfbFormat (StatusText, sizeof (StatusText), L"%r", Status);
   gST->ConOut->SetAttribute (gST->ConOut, SFB_ATTR_NORMAL);
-  SfbPrint (L"\r\n%s: %s\r\n", SfbText (What), SfbText (StatusText));
+  SfbBeginScreenSized (What, NULL, SfbTextLines (StatusText) + 2);
+  SfbPrint (L"%s\r\n", SfbText (StatusText));
   SfbPrint (L"Press power to continue.\r\n");
   SfbWaitForKey (0);
 }

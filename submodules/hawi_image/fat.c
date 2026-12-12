@@ -101,15 +101,23 @@ static uint32_t allocate(void) {
 }
 static uint32_t add(uint8_t *e,const char *name,int directory,const uint8_t *data,uint32_t size) {
     uint32_t start=allocate(),n=start,at=0;
-    while(data && at<size) {
+    while(at<size) {
         uint32_t count=size-at;if(count>spc*sector)count=spc*sector;
-        memcpy(block(n),data+at,count);at+=count;
+        if(data)memcpy(block(n),data+at,count);
+        at+=count;
         if(at<size) { uint32_t next=allocate();put(n,next);n=next; }
     }
     memset(e,0,32);memcpy(e,name,11);e[11]=directory?16:32;
     w16(e+16,33);w16(e+18,33);w16(e+24,33);
     w16(e+20,(uint16_t)(start>>16));w16(e+26,(uint16_t)start);w32(e+28,directory?0:size);
     return start;
+}
+static uint8_t *free_root_entry(CHAIN *root) {
+    for(uint32_t i=0;;i++) {
+        uint8_t *e=directory_entry(root,1,i);
+        if(!e)fail("root directory has no free entry");
+        if(!e[0] || e[0]==0xe5)return e;
+    }
 }
 static void dots(uint32_t self,uint32_t parent) {
     uint8_t *p=block(self);memcpy(p,".          ",11);p[11]=16;
@@ -212,15 +220,16 @@ static int volume_geometry(const char *path) {
 int hawi_update_menu(int argc,char **argv) {
     if(argc==3 && !strcmp(argv[1],"geometry"))return volume_geometry(argv[2]);
     int check=argc==3 && !strcmp(argv[1],"check-settings");
+    int repair=argc==4 && !strcmp(argv[1],"repair-settings");
     int exporting=argc==4 && !strcmp(argv[1],"export-boot");
-    editing=!check && !exporting;
-    if(!check && !exporting && (argc!=6 || strcmp(argv[1],"qmcs"))) {
-        fprintf(stderr,"Usage: %s settings <new-output>\n       %s check-settings <image>\n       %s geometry <volume>\n       %s export-boot <image> <new-directory>\n       %s qmcs <original-image> <bds.efi> <block-bytes> <new-output>\n",argv[0],argv[0],argv[0],argv[0],argv[0]);return 1;
+    editing=!check && !repair && !exporting;
+    if(!check && !repair && !exporting && (argc!=6 || strcmp(argv[1],"qmcs"))) {
+        fprintf(stderr,"Usage: %s settings <new-output>\n       %s check-settings <image>\n       %s repair-settings <image> <new-output>\n       %s geometry <volume>\n       %s export-boot <image> <new-directory>\n       %s qmcs <original-image> <bds.efi> <block-bytes> <new-output>\n",argv[0],argv[0],argv[0],argv[0],argv[0],argv[0]);return 1;
     }
     disk=read_file(argv[2],&bytes);sector=r16(disk+11);spc=disk[13];reserved=r16(disk+14);copies=disk[16];
     root_entries=r16(disk+17);fat_sectors=r16(disk+22);
     uint32_t total=r16(disk+19);if(!total)total=r32(disk+32);
-    char *tail="";errno=0;unsigned long expected=check?512:exporting?sector:strtoul(argv[4],&tail,10);
+    char *tail="";errno=0;unsigned long expected=(check || repair)?512:exporting?sector:strtoul(argv[4],&tail,10);
     if(errno || *tail || (sector!=512 && sector!=1024 && sector!=2048 && sector!=4096) || expected!=sector ||
        !spc || spc>128 || (spc&(spc-1)) || (uint64_t)spc*sector>65536 || !reserved || copies!=2 ||
        disk[510]!=0x55 || disk[511]!=0xaa || (uint64_t)total*sector!=bytes)fail("unsupported FAT geometry or block size");
@@ -250,16 +259,33 @@ int hawi_update_menu(int argc,char **argv) {
         uint8_t *e=directory_entry(&root_chain,1,i);if(!e)break;
         if(e[0]==0 || e[0]==0xe5) { slot=e;break; }
     }
-    if(check) {
-        unsigned marker=0,settings=0;
+    if(check || repair) {
+        unsigned marker=0,settings=0,config=0;
         for(uint32_t i=0;;i++) {
             uint8_t *e=directory_entry(&root_chain,1,i);if(!e || !e[0])break;
-            if(e[0]==0xe5 || e[11]==15 || (e[11]&24))continue;
+            if(e[0]==0xe5 || e[11]==15)continue;
+            if(!memcmp(e,"CONFIG     ",11) && (e[11]&16))config++;
             uint32_t n=r16(e+26);
-            if(!memcmp(e,"STORE   ID ",11) && r32(e+28)==10 && !memcmp(block(n),"HAWISTORE1",10))marker++;
-            if(!memcmp(e,"SETTINGSBIN",11) && r32(e+28)==3072)settings++;
+            if(!memcmp(e,"STORE   ID ",11)) {
+                if((e[11]&24) || r32(e+28)!=10 || !n || memcmp(block(n),"HAWISTORE1",10))fail("invalid settings marker");
+                marker++;
+            }
+            if(!memcmp(e,"SETTINGSBIN",11)) {
+                if((e[11]&24) || r32(e+28)!=3072 || !n)fail("invalid settings records");
+                settings++;
+            }
         }
-        if(bytes!=8*1024*1024 || marker!=1 || settings!=1)fail("invalid settings image");
+        if(bytes!=8*1024*1024 || marker>1 || settings>1)fail("invalid settings image");
+        if(repair) {
+            if(kind!=16 || memcmp(disk+43,"HAWISET    ",11) || ((!marker || !settings) && config!=1))fail("unrecognized legacy settings image");
+            if(!marker)add(free_root_entry(&root_chain),"STORE   ID ",0,(const uint8_t *)"HAWISTORE1",10);
+            if(!settings)add(free_root_entry(&root_chain),"SETTINGSBIN",0,NULL,3072);
+            memcpy(table+fat_sectors*sector,table,fat_sectors*sector);
+            FILE *out=hawi_output(argv[3]);if(!out)fail("output must be a new writable file");
+            if(fwrite(disk,1,bytes,out)!=bytes || fclose(out))fail("output write failed");
+            free(used);free(root_chain.ids);free(disk);puts("Settings records repaired; existing files preserved");return 0;
+        }
+        if(marker!=1 || settings!=1)fail("invalid settings image");
         free(used);free(root_chain.ids);free(disk);puts("Settings image valid");return 0;
     }
     if(!slot)fail("root directory has no free entry");

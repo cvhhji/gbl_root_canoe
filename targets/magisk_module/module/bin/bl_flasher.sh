@@ -78,8 +78,8 @@ if [ "$LANG" = "zh" ]; then
   TEXT_PATCH_START="分区修补任务运行中"
   TEXT_PATCH_FIRST_STAGE_START="修补 first-stage（init_boot）"
   TEXT_PATCH_FIRST_STAGE_DONE="first-stage 修补完成"
-  TEXT_PATCH_VENDORBOOT_START="修补 vendor_boot"
-  TEXT_PATCH_VENDORBOOT_DONE="vendor_boot 修补完成"
+  TEXT_PATCH_VENDORBOOT_START="屏蔽 oplus_secure_guard_new（vendor_boot）"
+  TEXT_PATCH_VENDORBOOT_DONE="oplus_secure_guard_new（vendor_boot）屏蔽完成"
   TEXT_PATCH_DEBUG_SAVE="调试模式：跳过实际刷写"
   TEXT_PATCH_NO_SELECTED="未勾选任何需要修补的分区"
   TEXT_PATCH_ERR="分区修补出错"
@@ -131,8 +131,8 @@ else
   TEXT_PATCH_START="Partition patch task running"
   TEXT_PATCH_FIRST_STAGE_START="Patch first-stage (init_boot)"
   TEXT_PATCH_FIRST_STAGE_DONE="First-stage patched"
-  TEXT_PATCH_VENDORBOOT_START="Patch vendor_boot"
-  TEXT_PATCH_VENDORBOOT_DONE="vendor_boot patched"
+  TEXT_PATCH_VENDORBOOT_START="Block oplus_secure_guard_new (vendor_boot)"
+  TEXT_PATCH_VENDORBOOT_DONE="oplus_secure_guard_new (vendor_boot) blocked"
   TEXT_PATCH_DEBUG_SAVE="Debug mode: skip actual flash"
   TEXT_PATCH_NO_SELECTED="No partition selected for patching"
   TEXT_PATCH_ERR="Partition patch error"
@@ -295,7 +295,14 @@ ensure_settings_at() (
   destination=$1
   [ ! -L "$destination/settings.fat" ] || exit 1
   if [ -e "$destination/settings.fat" ]; then
-    "$MODDIR/bin/hawi_image" check-settings "$destination/settings.fat"
+    if ! "$MODDIR/bin/hawi_image" check-settings "$destination/settings.fat"; then
+      stage="$destination/settings.fat.repaired-$$"
+      [ ! -e "$stage" ] && [ ! -L "$stage" ] || exit 1
+      "$MODDIR/bin/hawi_image" repair-settings "$destination/settings.fat" "$stage" &&
+        "$MODDIR/bin/hawi_image" check-settings "$stage" &&
+        mv "$stage" "$destination/settings.fat" || exit 1
+      write_log "Settings records restored; existing menu files preserved"
+    fi
   else
     stage="$destination/settings.fat.new-$$"
     [ ! -e "$stage" ] || exit 1

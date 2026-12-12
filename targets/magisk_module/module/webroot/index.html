@@ -1196,7 +1196,8 @@ const i18n = {
     updateEfisp: "更新 efisp（默认开启）",
     debugMode: "调试模式（仅处理不刷写，efisp 目录使用模块 tmp/efisp）",
     lblPatchFirstStage: "修补 first-stage（init_boot）",
-    lblPatchVendorBoot: "修补 vendor_boot 分区",
+    lblPatchVendorBoot: "oplus_secure_guard_new（vendor_boot）",
+    lblVendorHint: "仅限一加设备:屏蔽 oplus_secure_guard_new。",
     warning: "刷写对象是 bootloader 相关分区，风险较高。开始前请确认镜像与机型严格匹配。",
     imageMap: "镜像映射",
     partition: "分区名",
@@ -1279,7 +1280,8 @@ const i18n = {
     updateEfisp: "Update efisp (on by default)",
     debugMode: "Debug Mode (process only, no flash; efisp dir uses module tmp/efisp)",
     lblPatchFirstStage: "Patch first-stage (init_boot)",
-    lblPatchVendorBoot: "Patch vendor_boot partition",
+    lblPatchVendorBoot: "oplus_secure_guard_new (vendor_boot)",
+    lblVendorHint: "OnePlus devices only: block oplus_secure_guard_new.",
     warning: "Flashing bootloader partitions is high risk. Verify images match your device before starting.",
     imageMap: "Image mapping",
     partition: "Partition",
@@ -1383,6 +1385,7 @@ function applyLanguage(lang) {
   setText("#lblDebugMode", t.debugMode);
   setText("#lblPatchFirstStage", t.lblPatchFirstStage);
   setText("#lblPatchVendorBoot", t.lblPatchVendorBoot);
+  setText("#lblVendorHint", t.lblVendorHint);
   setText("#lblWarning", t.warning);
   setText("#lblImageMap", t.imageMap);
   setText("#tblPartition", t.partition);
@@ -1674,7 +1677,7 @@ function getPatchArgString() {
 function getSelectedPatchName() {
   const names = [];
   if (elements.patchFirstStageCheckbox.checked) names.push("first-stage (init_boot)");
-  if (elements.patchVendorBootCheckbox.checked) names.push("vendor_boot");
+  if (elements.patchVendorBootCheckbox.checked) names.push(i18n[state.lang].lblPatchVendorBoot);
   return names.join(" + ");
 }
 
@@ -2007,7 +2010,7 @@ init();
 
       <label class="option-check" for="patchVendorBootCheckbox">
         <input id="patchVendorBootCheckbox" type="checkbox" />
-        <span id="lblPatchVendorBoot">修补 vendor_boot 分区</span>
+        <span><span id="lblPatchVendorBoot">oplus_secure_guard_new（vendor_boot）</span><br /><small id="lblVendorHint">仅限一加设备:屏蔽 oplus_secure_guard_new。</small></span>
       </label>
 
       <p class="warning-copy" id="lblWarning">
