@@ -8,7 +8,7 @@ A compatible ABL loads BDS from the **raw efisp partition**. BDS then starts `pe
 
 ## Compatibility
 
-The companion app identifies Canoe by `SM8845` or `SM8850`. Root, writable target partitions, and compatible firmware are required. Baseband Guard in the kernel can block writes. An unlocked bootloader is recommended. Keep a way to restore your current firmware.
+The companion app identifies Canoe by `SM8845`, `SM8850`, or `SM8850P`. Root, writable target partitions, and compatible firmware are required. Baseband Guard in the kernel can block writes. An unlocked bootloader is recommended. Keep a way to restore your current firmware.
 
 A matching SoC alone does not establish firmware compatibility. Unrecognized images are rejected. For Hawi, use [gbl_root_hawi](https://github.com/cvhhji/gbl_root_hawi).
 

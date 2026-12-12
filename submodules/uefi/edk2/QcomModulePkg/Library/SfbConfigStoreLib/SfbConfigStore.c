@@ -22,32 +22,54 @@ extern EFI_DRIVER_BINDING_PROTOCOL gFatDriverBinding;
 EFI_STATUS EFIAPI FatOpenVolume (EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *This,
                                  EFI_FILE_PROTOCOL **Root);
 
+STATIC EFI_STATUS SfbConfigStartDriver (EFI_HANDLE Disk,
+                                        EFI_DRIVER_BINDING_PROTOCOL *Driver,
+                                        CONST CHAR16 *Stage)
+{
+  EFI_STATUS Status;
+
+  mConfigStage = Stage;
+  Status = Driver->Supported (Driver, Disk, NULL);
+  if (Status == EFI_ALREADY_STARTED) return EFI_SUCCESS;
+  if (EFI_ERROR (Status)) return Status;
+  return Driver->Start (Driver, Disk, NULL);
+}
+
 STATIC EFI_STATUS SfbConfigConnectDisk (EFI_HANDLE Disk)
 {
   EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs = NULL;
-  EFI_HANDLE Drivers[2];
   EFI_STATUS Status;
 
+  mConfigStage = L"settings.fat: filesystem probe";
   Status = gBS->HandleProtocol (Disk, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
-  if (!EFI_ERROR (Status) && Fs != NULL && Fs->OpenVolume == FatOpenVolume)
+  if (!EFI_ERROR (Status) && Fs != NULL && Fs->OpenVolume == FatOpenVolume) {
+    mConfigStage = NULL;
     return EFI_SUCCESS;
+  }
+  if (EFI_ERROR (Status) && Status != EFI_NOT_FOUND && Status != EFI_UNSUPPORTED)
+    return Status;
+  mConfigStage = L"settings.fat: driver registration";
   if (gDiskIoDriverBinding.DriverBindingHandle == NULL ||
-      gFatDriverBinding.DriverBindingHandle == NULL) return EFI_NOT_READY;
-  if (!EFI_ERROR (Status)) {
-    Status = gBS->DisconnectController (Disk, NULL, NULL);
-    if (EFI_ERROR (Status)) return Status;
-  } else if (Status != EFI_NOT_FOUND && Status != EFI_UNSUPPORTED) return Status;
+      gFatDriverBinding.DriverBindingHandle == NULL ||
+      gDiskIoDriverBinding.Supported == NULL || gDiskIoDriverBinding.Start == NULL ||
+      gFatDriverBinding.Supported == NULL || gFatDriverBinding.Start == NULL)
+    return EFI_NOT_READY;
+  mConfigStage = L"settings.fat: disconnect filesystem";
+  Status = gBS->DisconnectController (Disk, NULL, NULL);
+  if (EFI_ERROR (Status) && Status != EFI_NOT_FOUND) return Status;
 
-  Drivers[0] = gDiskIoDriverBinding.DriverBindingHandle;
-  Drivers[1] = NULL;
-  Status = gBS->ConnectController (Disk, Drivers, NULL, FALSE);
+  Status = SfbConfigStartDriver (Disk, &gDiskIoDriverBinding,
+                                L"settings.fat: Disk I/O start");
   if (EFI_ERROR (Status) && Status != EFI_ALREADY_STARTED) return Status;
-  Drivers[0] = gFatDriverBinding.DriverBindingHandle;
-  Status = gBS->ConnectController (Disk, Drivers, NULL, FALSE);
+  Status = SfbConfigStartDriver (Disk, &gFatDriverBinding,
+                                L"settings.fat: FAT start");
   if (EFI_ERROR (Status) && Status != EFI_ALREADY_STARTED) return Status;
+  mConfigStage = L"settings.fat: filesystem verify";
   Status = gBS->HandleProtocol (Disk, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
   if (EFI_ERROR (Status)) return Status;
-  return Fs != NULL && Fs->OpenVolume == FatOpenVolume ? EFI_SUCCESS : EFI_UNSUPPORTED;
+  if (Fs == NULL || Fs->OpenVolume != FatOpenVolume) return EFI_UNSUPPORTED;
+  mConfigStage = NULL;
+  return EFI_SUCCESS;
 }
 
 
@@ -262,10 +284,7 @@ EFI_STATUS SfbConfigStoreMount (VOID)
   EFI_STATUS Status;
   mConfigStage = L"settings.fat: scan";
   if (mConfig.Disk != NULL) {
-    EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs = NULL;
-    Status = gBS->HandleProtocol (mConfig.Disk, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
-    if (!EFI_ERROR (Status)) mConfigStage = NULL;
-    return Status;
+    return SfbConfigConnectDisk (mConfig.Disk);
   }
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
                                     NULL, &Count, &Handles);
@@ -294,11 +313,8 @@ EFI_STATUS SfbConfigStoreMount (VOID)
   }
   FreePool (Handles);
   if (Existing != NULL) {
-    mConfigStage = L"settings.fat: FAT driver";
-    if (gFatDriverBinding.DriverBindingHandle != NULL) {
-      Status = SfbConfigConnectDisk (Existing);
-      if (EFI_ERROR (Status)) return Status;
-    }
+    Status = SfbConfigConnectDisk (Existing);
+    if (EFI_ERROR (Status)) return Status;
     mConfig.Disk = Existing;
     mBorrowed = TRUE;
     mConfigStage = NULL;
