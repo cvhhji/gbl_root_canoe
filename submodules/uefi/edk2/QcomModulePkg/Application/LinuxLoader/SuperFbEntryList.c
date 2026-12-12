@@ -1,9 +1,5 @@
-/*
- * Boot entry records and the ENTRIES.CFG line format. See SuperFbEntryList.h.
- *
- * Copyright (c) 2026, contributors to the canoe ABL tree.
- * SPDX-License-Identifier: BSD-3-Clause
- */
+/* Copyright (c) 2026, contributors to the canoe ABL tree.
+ * SPDX-License-Identifier: BSD-3-Clause */
 
 #include "SuperFbEntryList.h"
 
@@ -509,8 +505,24 @@ SfbEntryListSync (
   List->Count = Kept;
 
   for (Index = 0; Index < Discovered->Count; Index++) {
-    if (SfbEntryListAppend (List, &Discovered->Entry[Index])) {
+    SFB_BOOT_ENTRY *Entry = &Discovered->Entry[Index];
+    BOOLEAN Backup = (BOOLEAN)(Entry->Volume != NULL && Entry->Spec.Args[0] == L'\0' &&
+      (StrCmp (Entry->Spec.Name, L"Android backup") == 0 ||
+       StrCmp (Entry->Spec.Name, L"Android Backup") == 0) &&
+      SfbEntryPathEqual (Entry->Spec.Path, L"\\efisp\\boot_backup.efi"));
+    EFI_HANDLE Volume = Entry->Volume;
+    if (SfbEntryListAppend (List, Entry)) {
+      UINTN Main;
       Changed = TRUE;
+      if (!Backup) continue;
+      for (Main = 0; Main + 1 < List->Count; Main++) {
+        if (List->Entry[Main].Volume == Volume &&
+            StrCmp (List->Entry[Main].Spec.Name, L"Android") == 0 &&
+            SfbEntryPathEqual (List->Entry[Main].Spec.Path, L"\\efisp\\boot.efi")) {
+          SfbEntryListMove (List, List->Count - 1, Main + 1);
+          break;
+        }
+      }
     }
   }
   ZeroMem (Discovered, sizeof (*Discovered));

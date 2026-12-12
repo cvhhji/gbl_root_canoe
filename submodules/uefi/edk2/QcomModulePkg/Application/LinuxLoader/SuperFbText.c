@@ -41,6 +41,7 @@ STATIC CONST struct {
   { L"Simplified Chinese", L"简体中文" },
   { L"Android", L"安卓" },
   { L"Android backup", L"安卓备份" },
+  { L"Android Backup", L"安卓备份" },
   { L"Android Tools", L"安卓工具" },
   { L"Reboot Tools", L"重启工具" },
   { L"BL Tools", L"BL 工具" },

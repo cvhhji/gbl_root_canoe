@@ -49,6 +49,68 @@ STATIC BOOLEAN DataBlock (EXT4_PARTITION *P, UINT64 Block) {
   return TRUE;
 }
 
+STATIC UINT32 ImageBe32 (CONST UINT8 *Bytes) {
+  return ((UINT32)Bytes[0] << 24) | ((UINT32)Bytes[1] << 16) |
+         ((UINT32)Bytes[2] << 8) | Bytes[3];
+}
+
+STATIC EFI_STATUS ImageJournalReady (EXT4_PARTITION *P) {
+  EXT4_FILE Journal;
+  EXT4_EXTENT Extent;
+  UINT8 *Header = NULL;
+  UINT64 Block, Blocks;
+  EFI_STATUS Status;
+
+  if (!(P->FeaturesIncompat & EXT4_FEATURE_INCOMPAT_RECOVER)) return EFI_SUCCESS;
+  if (!(P->FeaturesCompat & EXT3_FEATURE_COMPAT_HAS_JOURNAL) ||
+      P->SuperBlock.s_journal_dev != 0 || P->SuperBlock.s_journal_inum == 0)
+    return EFI_UNSUPPORTED;
+  ZeroMem (&Journal, sizeof (Journal));
+  Journal.Partition = P;
+  Journal.InodeNum = P->SuperBlock.s_journal_inum;
+  Status = Ext4ReadInode (P, Journal.InodeNum, &Journal.Inode);
+  if (EFI_ERROR (Status)) return Status;
+  Blocks = Ext4InodeSize (Journal.Inode) / P->BlockSize;
+  if (!Ext4FileIsReg (&Journal) || !(Journal.Inode->i_flags & EXT4_EXTENTS_FL) ||
+      Ext4InodeSize (Journal.Inode) % P->BlockSize != 0 || Blocks < 2 ||
+      Blocks > MAX_UINT32) {
+    Status = EFI_VOLUME_CORRUPTED;
+    goto Done;
+  }
+  Status = Ext4InitExtentsMap (&Journal);
+  if (EFI_ERROR (Status)) goto Done;
+  Status = Ext4GetExtent (P, &Journal, 0, &Extent);
+  Ext4FreeExtentsMap (&Journal);
+  if (EFI_ERROR (Status)) goto Done;
+  Block = ((UINT64)Extent.ee_start_hi << 32) | Extent.ee_start_lo;
+  if (Extent.ee_block != 0 || Extent.ee_len == 0 || Extent.ee_len > 32768 ||
+      !DataBlock (P, Block)) {
+    Status = EFI_VOLUME_CORRUPTED;
+    goto Done;
+  }
+  Header = AllocatePool (P->BlockSize);
+  if (Header == NULL) { Status = EFI_OUT_OF_RESOURCES; goto Done; }
+  Status = Ext4ReadBlocks (P, Header, 1, Block);
+  if (EFI_ERROR (Status)) goto Done;
+  if (ImageBe32 (Header) != 0xc03b3998U || ImageBe32 (Header + 4) != 4 ||
+      ImageBe32 (Header + 12) != P->BlockSize || ImageBe32 (Header + 16) != Blocks ||
+      ImageBe32 (Header + 20) == 0 || ImageBe32 (Header + 20) >= Blocks ||
+      CompareMem (Header + 48, P->SuperBlock.s_uuid, 16) != 0) {
+    Status = EFI_VOLUME_CORRUPTED;
+    goto Done;
+  }
+  if (ImageBe32 (Header + 28) != 0 || ImageBe32 (Header + 32) != 0) {
+    DEBUG ((EFI_D_ERROR, "SFB: settings image blocked by pending ext4 journal\n"));
+    Status = EFI_NOT_READY;
+    goto Done;
+  }
+  Status = EFI_SUCCESS;
+Done:
+  if (Header != NULL) FreePool (Header);
+  FreePool (Journal.Inode);
+  return Status;
+}
+
 STATIC EFI_STATUS Walk (MAP_CONTEXT *C, EXT4_EXTENT_HEADER *H, UINTN Capacity, UINTN Depth) {
   EXT4_PARTITION *P = C->File->Partition;
   UINTN I, J;
@@ -169,7 +231,7 @@ EFI_STATUS Ext4MapImage (EFI_FILE_PROTOCOL *Protocol, EXT4_IMAGE_MAP **Out) {
                      EXT4_FEATURE_RO_COMPAT_METADATA_CSUM;
   UINT32 AllowedCompat = EXT3_FEATURE_COMPAT_HAS_JOURNAL | EXT4_FEATURE_COMPAT_EXT_ATTR |
                          EXT4_FEATURE_COMPAT_RESIZE_INO | EXT4_FEATURE_COMPAT_DIR_INDEX | SPARSE_SUPER2;
-  UINT32 AllowedIncompat = EXT4_FEATURE_INCOMPAT_FILETYPE | EXT4_FEATURE_INCOMPAT_EXTENTS |
+  UINT32 AllowedIncompat = EXT4_FEATURE_INCOMPAT_RECOVER | EXT4_FEATURE_INCOMPAT_FILETYPE | EXT4_FEATURE_INCOMPAT_EXTENTS |
                           EXT4_FEATURE_INCOMPAT_64BIT | EXT4_FEATURE_INCOMPAT_FLEX_BG;
   if (Out == NULL) return EFI_INVALID_PARAMETER;
   *Out = NULL;
@@ -212,6 +274,8 @@ EFI_STATUS Ext4MapImage (EFI_FILE_PROTOCOL *Protocol, EXT4_IMAGE_MAP **Out) {
   }
   if (P->NumberBlockGroups != (P->NumberBlocks - P->SuperBlock.s_first_data_block - 1) /
       P->SuperBlock.s_blocks_per_group + 1) return EFI_VOLUME_CORRUPTED;
+  Status = ImageJournalReady (P);
+  if (EFI_ERROR (Status)) return Status;
   Status = Ext4ReadDiskIo (P, &FreshSuper, sizeof (FreshSuper), EXT4_SUPERBLOCK_OFFSET);
   if (EFI_ERROR (Status)) return Status;
   if (CompareMem (&FreshSuper, &P->SuperBlock, sizeof (FreshSuper)) != 0) return EFI_MEDIA_CHANGED;

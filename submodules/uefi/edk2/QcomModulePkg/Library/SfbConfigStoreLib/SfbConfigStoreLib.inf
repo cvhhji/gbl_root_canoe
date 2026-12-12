@@ -19,6 +19,8 @@
   QcomModulePkg/QcomModulePkg.dec
 
 [LibraryClasses]
+  FatDxeLib
+  DiskIoDxeLib
   Ext4DxeLib
   BaseLib
   BaseMemoryLib

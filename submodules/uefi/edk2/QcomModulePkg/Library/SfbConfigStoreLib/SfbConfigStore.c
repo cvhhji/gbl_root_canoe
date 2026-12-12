@@ -8,6 +8,42 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include "SuperFbImageDisk.h"
+#include <Protocol/DriverBinding.h>
+
+extern EFI_DRIVER_BINDING_PROTOCOL gDiskIoDriverBinding;
+extern EFI_DRIVER_BINDING_PROTOCOL gFatDriverBinding;
+EFI_STATUS EFIAPI FatOpenVolume (EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *This,
+                                 EFI_FILE_PROTOCOL **Root);
+
+STATIC EFI_STATUS SfbConfigConnectDisk (EFI_HANDLE Disk)
+{
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs = NULL;
+  EFI_HANDLE Drivers[2];
+  EFI_STATUS Status;
+
+  Status = gBS->HandleProtocol (Disk, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+  if (!EFI_ERROR (Status) && Fs != NULL && Fs->OpenVolume == FatOpenVolume)
+    return EFI_SUCCESS;
+  if (gDiskIoDriverBinding.DriverBindingHandle == NULL ||
+      gFatDriverBinding.DriverBindingHandle == NULL) return EFI_NOT_READY;
+  if (!EFI_ERROR (Status)) {
+    Status = gBS->DisconnectController (Disk, NULL, NULL);
+    if (EFI_ERROR (Status)) return Status;
+  } else if (Status != EFI_NOT_FOUND && Status != EFI_UNSUPPORTED) return Status;
+
+  Drivers[0] = gDiskIoDriverBinding.DriverBindingHandle;
+  Drivers[1] = NULL;
+  Status = gBS->ConnectController (Disk, Drivers, NULL, FALSE);
+  if (EFI_ERROR (Status) && Status != EFI_ALREADY_STARTED) return Status;
+  Drivers[0] = gFatDriverBinding.DriverBindingHandle;
+  Status = gBS->ConnectController (Disk, Drivers, NULL, FALSE);
+  if (EFI_ERROR (Status) && Status != EFI_ALREADY_STARTED) return Status;
+  Status = gBS->HandleProtocol (Disk, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+  if (EFI_ERROR (Status)) return Status;
+  return Fs != NULL && Fs->OpenVolume == FatOpenVolume ? EFI_SUCCESS : EFI_UNSUPPORTED;
+}
+
+
 STATIC CONST EFI_GUID mSfbConfigNodeGuid = {
   0xf1086281, 0xc184, 0x47f7, { 0xbb, 0xae, 0x30, 0x61, 0x1f, 0x90, 0xe2, 0xa4 }
 };
@@ -157,7 +193,7 @@ SfbConfigMountOnVolume (IN EFI_HANDLE Volume, IN OUT SFB_FAT_BLOB_MOUNT *Mount)
     goto Failed;
   }
 
-  Status = gBS->ConnectController (Mount->Disk, NULL, NULL, TRUE);
+  Status = SfbConfigConnectDisk (Mount->Disk);
   if (!EFI_ERROR (Status)) {
     Fs = NULL;
     Status = gBS->HandleProtocol (Mount->Disk,
@@ -239,6 +275,10 @@ EFI_STATUS SfbConfigStoreMount (VOID)
   }
   FreePool (Handles);
   if (Existing != NULL) {
+    if (gFatDriverBinding.DriverBindingHandle != NULL) {
+      Status = SfbConfigConnectDisk (Existing);
+      if (EFI_ERROR (Status)) return Status;
+    }
     mConfig.Disk = Existing;
     mBorrowed = TRUE;
     return EFI_SUCCESS;
@@ -286,7 +326,7 @@ EFI_STATUS SfbConfigStoreExportUsb (SFB_CONFIG_EXPORT_SINK Sink, VOID *Context)
                 &gEfiBlockIoProtocolGuid, &mConfig.ImageDisk.Block,
                 &gEfiDevicePathProtocolGuid, mConfig.Path, NULL);
   if (!EFI_ERROR (Restore)) {
-    Restore = gBS->ConnectController (mConfig.Disk, NULL, NULL, TRUE);
+    Restore = SfbConfigConnectDisk (mConfig.Disk);
   }
   return EFI_ERROR (Status) ? Status : Restore;
 }

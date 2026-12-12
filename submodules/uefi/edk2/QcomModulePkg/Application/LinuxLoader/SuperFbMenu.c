@@ -494,7 +494,7 @@ SfbDrawMenu (IN CONST SFB_MENU_ROW *Rows,
 
 
     if (Rows[Index].Kind == SfbRowFolder) {
-      SfbFormat (Text, sizeof (Text), L"%s >", Rows[Index].Text);
+      SfbFormat (Text, sizeof (Text), L"%s >", SfbText (Rows[Index].Text));
       SfbDrawRow ((BOOLEAN)(Index == Cursor), L" ", Text);
     } else {
       SfbDrawRow ((BOOLEAN)(Index == Cursor), L" ", Rows[Index].Text);
