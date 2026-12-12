@@ -32,4 +32,5 @@ EFI_STATUS Ext4OpenImageFileSystem (EFI_HANDLE Controller, EFI_SIMPLE_FILE_SYSTE
 EFI_STATUS Ext4ReleaseImageFileSystem (EFI_HANDLE Controller);
 
 EFI_STATUS Ext4MapImage (EFI_FILE_PROTOCOL *File, EXT4_IMAGE_MAP **Map);
+CONST CHAR16 *Ext4ImageMapStage (VOID);
 #endif
