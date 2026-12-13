@@ -1,6 +1,4 @@
 /*
- * Umbrella for the two memory fix-ups. See Library/SfbMemFixup.h.
- *
  * Copyright (c) 2026, contributors to the canoe ABL tree.
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -8,6 +6,19 @@
 #include <Uefi.h>
 #include <Library/DebugLib.h>
 #include <Library/SfbMemFixup.h>
+
+EFI_STATUS
+SfbMemFixupUninstall (
+  VOID
+  )
+{
+  EFI_STATUS MapStatus;
+  EFI_STATUS AttributeStatus;
+
+  MapStatus = SfbMemFixupUninstallMemmapMerge ();
+  AttributeStatus = SfbMemFixupUninstallMemoryAttribute ();
+  return EFI_ERROR (MapStatus) ? MapStatus : AttributeStatus;
+}
 
 EFI_STATUS
 SfbMemFixupInstall (

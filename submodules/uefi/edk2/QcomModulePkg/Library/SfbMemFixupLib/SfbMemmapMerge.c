@@ -1,40 +1,4 @@
 /*
- * GetMemoryMap merge: present the TZ-usable DDR the firmware map omits,
- * then apply the operator overrides from CONFIG\MEMCFG.
- *
- * The platform firmware describes only the memory its own boot stages
- * touched; the TZ RAM partition table (EFI_RAMPARTITION_PROTOCOL) is the
- * authority on what the application processor may use. An EFI-booted
- * kernel builds memblock from the UEFI map, so the BDS wraps
- * gBS->GetMemoryMap and returns a merged view built in this order:
- *
- *   release: RESERVED descriptors the firmware itself records as normal
- *            cacheable memory (EFI_MEMORY_WB) are split against the TZ
- *            list; the parts inside a TZ partition come back as
- *            CONVENTIONAL with their attributes kept, the rest stays
- *            RESERVED. A RESERVED descriptor without WB (the firmware
- *            registers memory it shares with other masters or uses as
- *            device-like storage as UC-only - SMEM, hypervisor and TZ
- *            runtime areas) is a statement that this is not RAM for the
- *            OS, whatever the TZ table says about the DDR behind it: such
- *            descriptors are passed through verbatim. RUNTIME_* / MMIO /
- *            ACPI entries and anything carrying EFI_MEMORY_RUNTIME are
- *            never touched either.
- *   add:     TZ ranges the firmware map does not describe at all become new
- *            CONVENTIONAL entries, appended after the original descriptors.
- *            The firmware allocator does not know them, so no later
- *            allocation can land there: the additions are stable.
- *   force:   every CONFIG\MEMCFG override is cut out of whatever the two
- *            steps above produced and appended with the configured type
- *            and attributes (SfbMemCfg.h). This is the operator's word:
- *            nothing is validated against TZ or the firmware.
- *
- * Recomputed on every call from the live map, so the view tracks firmware
- * descriptors that appear later. The MapKey is the firmware's own; between
- * a caller's GetMemoryMap and its ExitBootServices nothing here allocates
- * (the chained call lands in a pre-sized scratch buffer that is only ever
- * grown on size-query calls, where the caller allocates afterwards anyway).
- *
  * Copyright (c) 2026, contributors to the canoe ABL tree.
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -53,8 +17,6 @@
 #include "SfbMemRegions.h"
 #include "SfbMemCfg.h"
 
-
-
 #define SFB_MM_USABLE_TYPE(t)   ((t) == EfiLoaderCode ||          \
                                  (t) == EfiLoaderData ||          \
                                  (t) == EfiBootServicesCode ||    \
@@ -63,20 +25,13 @@
                                  (t) == EfiACPIReclaimMemory ||   \
                                  (t) == EfiPersistentMemory)
 
-
-
-
 #define SFB_MM_ADD_ATTR         (EFI_MEMORY_UC | EFI_MEMORY_WC | \
                                  EFI_MEMORY_WT | EFI_MEMORY_WB)
-
-
 
 #define SFB_MM_RELEASABLE(d)    ((d)->Type == EfiReservedMemoryType && \
                                  (d)->NumberOfPages != 0 && \
                                  ((d)->Attribute & EFI_MEMORY_WB) != 0 && \
                                  ((d)->Attribute & EFI_MEMORY_RUNTIME) == 0)
-
-
 
 #define SFB_MM_SCRATCH_SLACK    (SFB_MEM_MAX_REGIONS * 2)
 
@@ -116,9 +71,6 @@ SfbMmDesc (
   return (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Index * DescSize);
 }
 
-
-
-
 STATIC
 EFI_STATUS
 SfbMmGrowScratch (
@@ -143,10 +95,6 @@ SfbMmGrowScratch (
   mScratchSize = Size;
   return EFI_SUCCESS;
 }
-
-
-
-
 
 STATIC
 UINT32
@@ -218,15 +166,6 @@ SfbMmViewPush (
   (*Count)++;
   return TRUE;
 }
-
-
-
-
-
-
-
-
-
 
 STATIC
 EFI_STATUS
@@ -311,8 +250,6 @@ SfbMmHookedGetMemoryMap (
   }
   Query = (MemoryMap == NULL);
 
-
-
   OrigSize = mScratchSize;
   Status = mOrigGetMemoryMap (&OrigSize, mScratch, MapKey, DescriptorSize,
                               DescriptorVersion);
@@ -384,6 +321,27 @@ SfbMmHookedGetMemoryMap (
 
 STATIC
 EFI_STATUS
+SfbMmSetMemoryMap (IN EFI_GET_MEMORY_MAP GetMemoryMap)
+{
+  EFI_GET_MEMORY_MAP Previous = gBS->GetMemoryMap;
+  UINT32 PreviousCrc = gBS->Hdr.CRC32;
+  EFI_TPL Tpl;
+  EFI_STATUS Status;
+
+  Tpl = gBS->RaiseTPL (TPL_NOTIFY);
+  gBS->GetMemoryMap = GetMemoryMap;
+  gBS->Hdr.CRC32 = 0;
+  Status = gBS->CalculateCrc32 (gBS, gBS->Hdr.HeaderSize, &gBS->Hdr.CRC32);
+  if (EFI_ERROR (Status)) {
+    gBS->GetMemoryMap = Previous;
+    gBS->Hdr.CRC32 = PreviousCrc;
+  }
+  gBS->RestoreTPL (Tpl);
+  return Status;
+}
+
+STATIC
+EFI_STATUS
 SfbMmInstallHook (
   VOID
   )
@@ -408,7 +366,38 @@ SfbMmInstallHook (
   }
 
   mOrigGetMemoryMap = gBS->GetMemoryMap;
-  gBS->GetMemoryMap = SfbMmHookedGetMemoryMap;
+  Status = SfbMmSetMemoryMap (SfbMmHookedGetMemoryMap);
+  if (EFI_ERROR (Status)) {
+    mOrigGetMemoryMap = NULL;
+    return Status;
+  }
+  return EFI_SUCCESS;
+}
+
+EFI_STATUS
+SfbMemFixupUninstallMemmapMerge (
+  VOID
+  )
+{
+  EFI_STATUS Status;
+
+  if (mOrigGetMemoryMap != NULL) {
+    if (gBS->GetMemoryMap != SfbMmHookedGetMemoryMap) {
+      return EFI_ACCESS_DENIED;
+    }
+    Status = SfbMmSetMemoryMap (mOrigGetMemoryMap);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+    mOrigGetMemoryMap = NULL;
+  }
+  mNumTz = 0;
+  mNumOverrides = 0;
+  if (mScratch != NULL) {
+    FreePool (mScratch);
+    mScratch = NULL;
+    mScratchSize = 0;
+  }
   return EFI_SUCCESS;
 }
 
@@ -498,12 +487,6 @@ SfbMemFixupInstallMemmapMerge (
   return EFI_SUCCESS;
 }
 
-
-
-
-
-
-
 STATIC
 CHAR8 *
 SfbMmReadConfigFile (
@@ -588,8 +571,6 @@ SfbMemFixupLoadConfig (
   if (Rejected != 0) {
     DEBUG ((EFI_D_ERROR, "SFB-MEM: MEMCFG: %u invalid line(s) ignored\n", Rejected));
   }
-
-
 
   if (mNumOverrides != 0 && mOrigGetMemoryMap == NULL) {
     Status = SfbMmInstallHook ();

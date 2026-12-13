@@ -1,28 +1,4 @@
 /*
- * EFI_MEMORY_ATTRIBUTE_PROTOCOL (UEFI 2.10) for firmware that does not
- * publish it. Standard semantics, no platform policy:
- *
- *   GetMemoryAttributes   reports the access attributes (RP / RO / XP) the
- *                         current stage-1 translation tables apply to the
- *                         range; EFI_NO_MAPPING when they are not uniform.
- *   Set/ClearMemoryAttributes
- *                         merge the request into the attributes read from
- *                         the translation tables, write them through
- *                         EFI_CPU_ARCH_PROTOCOL.SetMemoryAttributes (the
- *                         only page-table writer the firmware exports; it
- *                         replaces the whole attribute set, so the GCD cache
- *                         type travels with the protection bits), then read
- *                         the tables back and fail with EFI_UNSUPPORTED if
- *                         the result does not match the request.
- *
- * The translation tables are the source of truth, not the GCD map: the DXE
- * core applies its memory protection policy to the tables without recording
- * it in GCD, so GCD protection bits are stale in both directions. UEFI boot
- * services run on a 1:1 mapping, so walking TTBR0 of the current exception
- * level by physical address gives the attributes of exactly the memory a
- * loader will execute from. This mirrors ArmPkg CpuDxe's implementation,
- * which also reads the live tables (through its own MMU library).
- *
  * Copyright (c) 2026, contributors to the canoe ABL tree.
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -69,23 +45,11 @@ STATIC EFI_HANDLE              mHandle;
 
 STATIC UINT64                  mXnBit;
 
-
-
-
-
 typedef struct {
   UINT64  Base;
   UINT64  Size;
   UINT64  Prot;
 } SFB_MA_LEAF;
-
-
-
-
-
-
-
-
 
 STATIC
 EFI_STATUS
@@ -148,8 +112,6 @@ SfbMaLookup (
   }
 }
 
-
-
 typedef
 EFI_STATUS
 (*SFB_MA_RUN_FN) (
@@ -208,8 +170,6 @@ SfbMaRangeValid (
   return BaseAddress + Length > BaseAddress;
 }
 
-
-
 STATIC
 UINT64
 SfbMaCacheType (
@@ -224,10 +184,6 @@ SfbMaCacheType (
   }
   return Cache != 0 ? Cache : EFI_MEMORY_WB;
 }
-
-
-
-
 
 typedef struct {
   BOOLEAN  First;
@@ -278,10 +234,6 @@ SfbMaGetMemoryAttributes (
   *Attributes = Ctx.Prot;
   return EFI_SUCCESS;
 }
-
-
-
-
 
 typedef struct {
   UINT64  SetMask;
@@ -408,9 +360,24 @@ STATIC EFI_MEMORY_ATTRIBUTE_PROTOCOL  mProtocol = {
   SfbMaClearMemoryAttributes
 };
 
+EFI_STATUS
+SfbMemFixupUninstallMemoryAttribute (
+  VOID
+  )
+{
+  EFI_STATUS Status;
 
-
-
+  if (mHandle == NULL) {
+    return EFI_SUCCESS;
+  }
+  Status = gBS->UninstallProtocolInterface (mHandle,
+              &gEfiMemoryAttributeProtocolGuid, &mProtocol);
+  if (!EFI_ERROR (Status)) {
+    mHandle = NULL;
+    mCpu = NULL;
+  }
+  return Status;
+}
 
 EFI_STATUS
 SfbMemFixupInstallMemoryAttribute (

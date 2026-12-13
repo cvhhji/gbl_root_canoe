@@ -80,7 +80,6 @@
 #include "SuperFbMenu.h"
 #include <Library/SfbConfigStore.h>
 #include <AndroidToolsUi.h>
-#include <Library/SfbMemFixup.h>
 
 #define MAX_APP_STR_LEN 64
 #define MAX_NUM_FS 10
@@ -240,10 +239,6 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   AtUiDisableWatchdogs ();
   DEBUG ((EFI_D_INFO, "SFB: watchdogs ready after %Lu ms\n",
           GetTimerCountms () - EntryStartedMs));
-  Status = SfbMemFixupInstall ();
-  if (EFI_ERROR (Status)) {
-    DEBUG ((EFI_D_ERROR, "Memory fix-ups incomplete: %r\n", Status));
-  }
 
   EnumerationStartedMs = GetTimerCountms ();
   Status = EnumeratePartitions ();
@@ -291,7 +286,6 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
 
 
-    (VOID)SfbMemFixupLoadConfig ();
 
 
 

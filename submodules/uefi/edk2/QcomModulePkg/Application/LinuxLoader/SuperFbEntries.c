@@ -12,6 +12,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
 #include <Library/SfbConfigStore.h>
+#include <Library/SfbMemFixup.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Guid/FileInfo.h>
@@ -679,6 +680,26 @@ SfbLoadDriver (IN EFI_HANDLE Volume, IN CONST CHAR16 *Path)
   return Status;
 }
 
+STATIC
+BOOLEAN
+SfbNativeBootEntry (IN CONST SFB_BOOT_ENTRY *Entry)
+{
+  CHAR16 Prefix[14];
+
+  if (StrLen (Entry->Spec.Path) >= 13) {
+    CopyMem (Prefix, Entry->Spec.Path, 13 * sizeof (CHAR16));
+    Prefix[13] = L'\0';
+    if (SfbEntryPathEqual (Prefix, L"\\efisp\\tools\\")) {
+      return TRUE;
+    }
+  }
+  return (BOOLEAN)(
+    SfbEntryPathEqual (Entry->Spec.Path, L"\\efisp\\boot.efi") ||
+    SfbEntryPathEqual (Entry->Spec.Path, L"\\efisp\\boot_backup.efi") ||
+    SfbEntryPathEqual (Entry->Spec.Path, L"\\boot.efi") ||
+    SfbEntryPathEqual (Entry->Spec.Path, L"\\boot_backup.efi"));
+}
+
 EFI_STATUS
 SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
                 IN BOOLEAN              ClearScreen,
@@ -688,6 +709,7 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
   EFI_HANDLE  ImageHandle = NULL;
   CHAR16      *ExitData = NULL;
   UINTN       ExitDataSize = 0;
+  BOOLEAN     Fixups;
 
   if (NotPeImage != NULL) {
     *NotPeImage = FALSE;
@@ -703,6 +725,19 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
 
   SfbShowBootingScreen (Entry->Spec.Name, Entry->Spec.Path, ClearScreen);
 
+  Fixups = (BOOLEAN)!SfbNativeBootEntry (Entry);
+  Status = SfbMemFixupUninstall ();
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_ERROR, "SFB: firmware memory services not restored: %r\n", Status));
+    return Status;
+  }
+  if (Fixups) {
+    Status = SfbMemFixupInstall ();
+    if (EFI_ERROR (Status)) {
+      DEBUG ((EFI_D_ERROR, "SFB: external loader memory setup: %r\n", Status));
+    }
+    (VOID)SfbMemFixupLoadConfig ();
+  }
   SfbLoadSecurityPolicy ();
   Status = gBS->LoadImage (FALSE, gImageHandle, Entry->DevicePath,
                            NULL, 0, &ImageHandle);
@@ -714,6 +749,12 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
 
     if (NotPeImage != NULL && Status == EFI_UNSUPPORTED) {
       *NotPeImage = TRUE;
+    }
+    if (Fixups) {
+      EFI_STATUS Restore = SfbMemFixupUninstall ();
+      if (EFI_ERROR (Restore)) {
+        DEBUG ((EFI_D_ERROR, "SFB: memory cleanup failed: %r\n", Restore));
+      }
     }
     return Status;
   }
@@ -742,6 +783,15 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
     gST->ConIn->Reset (gST->ConIn, FALSE);
   }
   Status = gBS->StartImage (ImageHandle, &ExitDataSize, &ExitData);
+  if (Fixups) {
+    EFI_STATUS Restore = SfbMemFixupUninstall ();
+    if (EFI_ERROR (Restore)) {
+      DEBUG ((EFI_D_ERROR, "SFB: memory cleanup failed: %r\n", Restore));
+      if (!EFI_ERROR (Status)) {
+        Status = Restore;
+      }
+    }
+  }
   DEBUG ((EFI_D_INFO, "SFB: '%s' returned: %r\n", Entry->Spec.Path, Status));
 
 
