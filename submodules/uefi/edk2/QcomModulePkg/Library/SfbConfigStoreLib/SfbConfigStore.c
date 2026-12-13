@@ -149,6 +149,22 @@ SfbConfigBlobUnmount (IN OUT SFB_FAT_BLOB_MOUNT *Mount)
   return EFI_SUCCESS;
 }
 
+STATIC EFI_STATUS
+SfbConfigBlobPublish (IN OUT SFB_FAT_BLOB_MOUNT *Mount)
+{
+  EFI_STATUS Status;
+
+  if (Mount->Map == NULL || Mount->Path == NULL || !Mount->ImageDisk.Active)
+    return EFI_NOT_READY;
+  Status = gBS->InstallMultipleProtocolInterfaces (
+                  &Mount->Disk,
+                  &gEfiBlockIoProtocolGuid, &Mount->ImageDisk.Block,
+                  &gEfiDevicePathProtocolGuid, Mount->Path,
+                  NULL);
+  if (EFI_ERROR (Status)) return Status;
+  return SfbConfigConnectDisk (Mount->Disk);
+}
+
 STATIC
 EFI_STATUS
 SfbConfigMountOnVolume (IN EFI_HANDLE Volume, IN OUT SFB_FAT_BLOB_MOUNT *Mount)
@@ -286,6 +302,9 @@ EFI_STATUS SfbConfigStoreMount (VOID)
   if (mConfig.Disk != NULL) {
     return SfbConfigConnectDisk (mConfig.Disk);
   }
+  if (mConfig.Map != NULL) {
+    return SfbConfigBlobPublish (&mConfig);
+  }
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
                                     NULL, &Count, &Handles);
   if (EFI_ERROR (Status)) return Status;
@@ -322,6 +341,12 @@ EFI_STATUS SfbConfigStoreMount (VOID)
   }
   if (Candidate == NULL) return EFI_NOT_FOUND;
   return SfbConfigMountOnVolume (Candidate, &mConfig);
+}
+
+EFI_STATUS SfbConfigStoreSuspend (VOID)
+{
+  if (mBorrowed) return EFI_ACCESS_DENIED;
+  return SfbConfigBlobUnpublish (&mConfig);
 }
 
 VOID SfbConfigStoreUnmount (VOID)

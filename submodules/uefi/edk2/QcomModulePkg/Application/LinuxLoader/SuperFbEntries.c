@@ -710,6 +710,7 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
   CHAR16      *ExitData = NULL;
   UINTN       ExitDataSize = 0;
   BOOLEAN     Fixups;
+  BOOLEAN     RestoreConfig = FALSE;
 
   if (NotPeImage != NULL) {
     *NotPeImage = FALSE;
@@ -779,10 +780,38 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
     }
   }
 
+  if (!Fixups) {
+    EFI_HANDLE ConfigVolume = NULL;
+    (VOID)SfbConfigStoreGetFs (NULL, &ConfigVolume);
+    if (ConfigVolume != NULL && ConfigVolume != Entry->Volume) {
+      Status = SfbConfigStoreSuspend ();
+      if (EFI_ERROR (Status)) {
+        DEBUG ((EFI_D_ERROR, "SFB: config disk handoff failed: %r\n", Status));
+        (VOID)gBS->UnloadImage (ImageHandle);
+        (VOID)SfbConfigStoreMount ();
+        return Status;
+      }
+      RestoreConfig = TRUE;
+    }
+  }
   if (gST->ConIn != NULL) {
     gST->ConIn->Reset (gST->ConIn, FALSE);
   }
   Status = gBS->StartImage (ImageHandle, &ExitDataSize, &ExitData);
+  if (RestoreConfig) {
+    EFI_STATUS Restore = SfbConfigStoreMount ();
+    if (!EFI_ERROR (Restore) && mSfbEntries != NULL) {
+      EFI_HANDLE Home = SfbStoreVolume ();
+      UINTN Index;
+      for (Index = 0; Index < mSfbEntries->Count; Index++) {
+        SfbResolveEntry (&mSfbEntries->Entry[Index], Home);
+      }
+    }
+    if (EFI_ERROR (Restore)) {
+      DEBUG ((EFI_D_ERROR, "SFB: config disk restore failed: %r\n", Restore));
+      if (!EFI_ERROR (Status)) Status = Restore;
+    }
+  }
   if (Fixups) {
     EFI_STATUS Restore = SfbMemFixupUninstall ();
     if (EFI_ERROR (Restore)) {

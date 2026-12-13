@@ -7,6 +7,7 @@
 #include <Protocol/SimpleFileSystem.h>
 typedef EFI_STATUS (*SFB_CONFIG_EXPORT_SINK) (EFI_BLOCK_IO_PROTOCOL *Container, VOID *Context);
 EFI_STATUS SfbConfigStoreMount (VOID);
+EFI_STATUS SfbConfigStoreSuspend (VOID);
 VOID SfbConfigStoreUnmount (VOID);
 CONST CHAR16 *SfbConfigStoreErrorStage (VOID);
 EFI_STATUS SfbConfigStoreGetFs (EFI_SIMPLE_FILE_SYSTEM_PROTOCOL **Fs OPTIONAL, EFI_HANDLE *Volume OPTIONAL);
