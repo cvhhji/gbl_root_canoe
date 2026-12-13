@@ -67,6 +67,7 @@ if [ "$LANG" = "zh" ]; then
   TEXT_GBL_VULN_SKIP="已跳过BL刷写"
   TEXT_GBL_DETECT_FAILED="漏洞检测失败，继续流程"
   TEXT_NO_GBL_VULN="未检测到GBL漏洞"
+  TEXT_OTA_ABL_FAILED="无法准备匹配本机的可用 ABL，已停止 OTA 刷写"
   TEXT_EFISP_WARN="efisp 更新失败，已停止后续 ABL 刷写"
   TEXT_SET_RW_FAILED="分区设置可写失败"
   TEXT_FLASH_PART="刷写"
@@ -120,6 +121,7 @@ else
   TEXT_GBL_VULN_SKIP="Skipped BL flash"
   TEXT_GBL_DETECT_FAILED="Vuln check failed"
   TEXT_NO_GBL_VULN="No GBL vuln found"
+  TEXT_OTA_ABL_FAILED="Cannot prepare a matching usable ABL; OTA writes stopped"
   TEXT_EFISP_WARN="efisp update failed; further ABL writes stopped"
   TEXT_SET_RW_FAILED="setrw failed"
   TEXT_FLASH_PART="Flashing"
@@ -180,7 +182,7 @@ clean_workdir() {
   for _f in "$RUNTIME_DIR"/*; do
     [ -e "$_f" ] || continue
     case "${_f##*/}" in
-      flash.pid|state|message|updated|task_id|flash.log|install.log|flash.lock|first_stage_a.img|first_stage_b.img) ;;
+      flash.pid|state|message|updated|task_id|flash.log|install.log|flash.lock|first_stage_a.img|first_stage_b.img|ota-source.img) ;;
       *) rm -rf "$_f" ;;
     esac
   done
@@ -396,6 +398,42 @@ detect_gbl_vulnerability() {
   return 2
 }
 
+ota_loader_has_entry() (
+  probe=$(mktemp -d "$1/probe.XXXXXX") || exit 1
+  "$MODDIR/bin/extractfv" -o "$probe/extract" "$2" >"$probe/log" 2>&1 || exit 1
+  "$MODDIR/bin/patch_abl" "$probe/extract/LinuxLoader.efi" "$probe/boot.efi" >>"$probe/log" 2>&1 || exit 1
+  [ -s "$probe/boot.efi" ] || exit 1
+  if grep -q 'Warning: Failed to patch ABL GBL' "$probe/log"; then exit 2; fi
+)
+
+prepare_ota_abl() (
+  stage=$(mktemp -d "$RUNTIME_DIR/ota-abl.XXXXXX") || exit 1
+  trap 'rm -rf "$stage"' EXIT
+  rm -f "$RUNTIME_DIR/ota-source.img"
+  ota_loader_has_entry "$stage" "$1"
+  result=$?
+  [ "$result" != 0 ] || exit 0
+  [ "$result" = 2 ] || exit 1
+  before=$(sha256sum "$2") || exit 1
+  before=${before%% *}
+  dd if="$2" of="$stage/source.img" bs=4M >>"$LOG_FILE" 2>&1 || exit 1
+  copied=$(sha256sum "$stage/source.img") || exit 1
+  after=$(sha256sum "$2") || exit 1
+  [ "$before" = "${copied%% *}" ] && [ "$before" = "${after%% *}" ] || exit 1
+  ota_loader_has_entry "$stage" "$stage/source.img"
+  result=$?
+  if [ "$result" = 2 ]; then
+    . "$MODDIR/bin/abl_repo.sh" || exit 1
+    abl_repo_fetch "$MODDIR" "$stage/source.img" 'https://raw.githubusercontent.com/cvhhji/gbl_root_canoe/main/ablrepo' >>"$LOG_FILE" 2>&1 || exit 1
+    abl_repo_match "$MODDIR" "$stage/source.img" 'https://raw.githubusercontent.com/cvhhji/gbl_root_canoe/main/ablrepo' >>"$LOG_FILE" 2>&1 || exit 1
+    ota_loader_has_entry "$stage" "$stage/source.img" || exit 1
+  elif [ "$result" != 0 ]; then
+    exit 1
+  fi
+  cp "$stage/source.img" "$RUNTIME_DIR/ota-source.img" || exit 1
+  cmp -s "$stage/source.img" "$RUNTIME_DIR/ota-source.img"
+)
+
 efisp_has_mz() {
   [ -b "$BY_NAME_DIR/efisp" ] || return 1
   [ "$(dd if="$BY_NAME_DIR/efisp" bs=2 count=1 2>/dev/null)" = "MZ" ]
@@ -433,7 +471,7 @@ update_bds_tools() {
   return 0
 }
 
-cleanup_lock() { rm -rf "$LOCK_DIR" "$PID_FILE" "$COMMAND_LOG" "$RUNTIME_DIR/patch.log"; efi_operation_release; }
+cleanup_lock() { rm -rf "$LOCK_DIR" "$PID_FILE" "$COMMAND_LOG" "$RUNTIME_DIR/patch.log" "$RUNTIME_DIR/ota-source.img"; efi_operation_release; }
 
 print_status() {
   ensure_runtime
@@ -630,6 +668,14 @@ run_flash() {
     fi
   fi
 
+  prepare_ota_abl "$abl" "$current_abl" || { write_state error "$TEXT_OTA_ABL_FAILED"; return 1; }
+  if [ -s "$RUNTIME_DIR/ota-source.img" ]; then
+    ota_bytes=$(stat -c %s "$RUNTIME_DIR/ota-source.img") || return 1
+    ota_limit=$(blockdev --getsize64 "$abl") || return 1
+    [ "$ota_bytes" -gt 0 ] && [ "$ota_bytes" -le "$ota_limit" ] || { write_state error "$TEXT_OTA_ABL_FAILED"; return 1; }
+  fi
+  ota_source_now=$(sha256sum "$abl") || return 1
+  [ "$ota_source_hash" = "${ota_source_now%% *}" ] || { write_state error "$TEXT_OTA_ABL_FAILED"; return 1; }
   skip_abl_flash=0
   update_efisp "$abl" no
   res=$?
@@ -645,6 +691,10 @@ run_flash() {
     for part in $IMAGE_NAMES; do
       dst=$(partition_path "$part" "$target_slot")
       src=$(partition_path "$part" "$current_slot")
+      if [ "$part" = abl ]; then
+        src=$RUNTIME_DIR/ota-source.img
+        [ -s "$src" ] || { write_state error "$TEXT_OTA_ABL_FAILED"; return 1; }
+      fi
       if ! blockdev --setrw "$dst" >> "$LOG_FILE" 2>&1; then
         write_log "$TEXT_SET_RW_FAILED: $dst"
         write_state error "$TEXT_SET_RW_FAILED"
@@ -656,10 +706,15 @@ run_flash() {
         exit 1
       fi
       sync
+      size=$(stat -c %s "$src") || return 1
+      dd if="$dst" of="$RUNTIME_DIR/ota-readback.img" bs=4096 count=$(( (size + 4095) / 4096 )) 2>>"$LOG_FILE" || return 1
+      head -c "$size" "$RUNTIME_DIR/ota-readback.img" >"$RUNTIME_DIR/ota-prefix.img" || return 1
+      cmp -s "$src" "$RUNTIME_DIR/ota-prefix.img" || { write_state error "$TEXT_OTA_ABL_FAILED"; return 1; }
       write_log "$TEXT_FLASH_PART $part -> $dst $TEXT_FLASH_OK"
     done
   fi
 
+  rm -f "$RUNTIME_DIR/ota-source.img"
   patch_fail=0
   if [ -n "$patch_args" ]; then
     exec_patch_by_args "$patch_args" "$target_slot"

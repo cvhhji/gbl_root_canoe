@@ -1,8 +1,4 @@
 /*
- * Boot entries for the super-fastboot boot menu: the stored list in the efisp
- * config container (CONFIG\\ENTRIES.CFG), the volume scan that keeps it up
- * to date, the power-on boot flow and launching.
- *
  * Copyright (c) 2026, contributors to the canoe ABL tree.
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -742,6 +738,9 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
     }
   }
 
+  if (gST->ConIn != NULL) {
+    gST->ConIn->Reset (gST->ConIn, FALSE);
+  }
   Status = gBS->StartImage (ImageHandle, &ExitDataSize, &ExitData);
   DEBUG ((EFI_D_INFO, "SFB: '%s' returned: %r\n", Entry->Spec.Path, Status));
 

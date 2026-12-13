@@ -151,17 +151,20 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
   }
 
 
-  WaitList[0] = TimerEvent;
-  WaitList[1] = gST->ConIn->WaitForKey;
+  WaitList[0] = gST->ConIn->WaitForKey;
+  WaitList[1] = TimerEvent;
 
   while (TRUE) {
+    if (!EFI_ERROR (gBS->CheckEvent (TimerEvent))) {
+      break;
+    }
     Status = gBS->WaitForEvent (2, WaitList, &EventIndex);
     if (EFI_ERROR (Status)) {
       DEBUG ((EFI_D_ERROR, "WaitForEvent failed: %r\n", Status));
       break;
     }
 
-    if (EventIndex == 1) {
+    if (EventIndex == 0) {
 
       Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
       if (!EFI_ERROR (Status)) {
@@ -185,7 +188,9 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
   }
 
 
+  gBS->SetTimer (TimerEvent, TimerCancel, 0);
   gBS->CloseEvent (TimerEvent);
+  gST->ConIn->Reset (gST->ConIn, FALSE);
 
   return KeyDetected;
 }
