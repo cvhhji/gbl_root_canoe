@@ -20,6 +20,7 @@
 #include <Protocol/DevicePath.h>
 #include <Protocol/PciIo.h>
 #include <Protocol/Usb2HostController.h>
+#include <Protocol/UsbIo.h>
 
 CONST CHAR8 *gSfbFatModuleTag = "SuperFbFat";
 
@@ -61,6 +62,94 @@ SfbCreateDriverHandle (OUT EFI_HANDLE *Handle)
                                         NULL);
 }
 
+STATIC
+BOOLEAN
+SfbStorageController (IN EFI_HANDLE Handle)
+{
+  EFI_PCI_IO_PROTOCOL         *PciIo = NULL;
+  EFI_USB_IO_PROTOCOL         *UsbIo = NULL;
+  EFI_USB_INTERFACE_DESCRIPTOR Interface;
+  UINT8                        Class[3];
+  VOID                         *Protocol = NULL;
+
+  if (!EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiBlockIoProtocolGuid,
+                                       &Protocol)) ||
+      !EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiUsb2HcProtocolGuid,
+                                       &Protocol))) {
+    return TRUE;
+  }
+  if (!EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiUsbIoProtocolGuid,
+                                       (VOID **)&UsbIo)) &&
+      UsbIo != NULL && UsbIo->UsbGetInterfaceDescriptor != NULL &&
+      !EFI_ERROR (UsbIo->UsbGetInterfaceDescriptor (UsbIo, &Interface))) {
+    return (BOOLEAN)(Interface.InterfaceClass == 8 ||
+                     Interface.InterfaceClass == 9);
+  }
+  if (!EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiPciIoProtocolGuid,
+                                       (VOID **)&PciIo)) &&
+      PciIo != NULL &&
+      !EFI_ERROR (PciIo->Pci.Read (PciIo, EfiPciIoWidthUint8, 9, 3, Class))) {
+    return (BOOLEAN)(Class[2] == 1 ||
+                     (Class[2] == 12 && Class[1] == 3) ||
+                     (Class[2] == 6 && Class[1] == 4));
+  }
+  return FALSE;
+}
+
+STATIC
+VOID
+SfbConnectStorage (VOID)
+{
+  EFI_STATUS  Status;
+  EFI_HANDLE  *Handles;
+  EFI_HANDLE  *Visited = NULL;
+  EFI_HANDLE  *Expanded;
+  UINTN       Count;
+  UINTN       Index;
+  UINTN       Previous;
+  UINTN       VisitedCount = 0;
+  UINTN       Connected;
+
+  do {
+    Handles = NULL;
+    Count = 0;
+    Connected = 0;
+    Status = gBS->LocateHandleBuffer (AllHandles, NULL, NULL, &Count, &Handles);
+    if (EFI_ERROR (Status) || Handles == NULL) {
+      break;
+    }
+    for (Index = 0; Index < Count; Index++) {
+      for (Previous = 0; Previous < VisitedCount; Previous++) {
+        if (Visited[Previous] == Handles[Index]) {
+          break;
+        }
+      }
+      if (Previous != VisitedCount || !SfbStorageController (Handles[Index])) {
+        continue;
+      }
+      Expanded = ReallocatePool (VisitedCount * sizeof (EFI_HANDLE),
+                                 (VisitedCount + 1) * sizeof (EFI_HANDLE),
+                                 Visited);
+      if (Expanded == NULL) {
+        FreePool (Handles);
+        if (Visited != NULL) {
+          FreePool (Visited);
+        }
+        return;
+      }
+      Visited = Expanded;
+      Visited[VisitedCount++] = Handles[Index];
+      gBS->ConnectController (Handles[Index], NULL, NULL, FALSE);
+      Connected++;
+    }
+    FreePool (Handles);
+  } while (Connected != 0);
+  if (Visited != NULL) {
+    FreePool (Visited);
+  }
+  DEBUG ((EFI_D_INFO, "SFB: connected storage controllers\n"));
+}
+
 VOID
 SfbConnectAll (VOID)
 {
@@ -93,7 +182,7 @@ SfbStartFatStack (VOID)
 
   if (mSfbFatStackStarted) {
 
-    SfbConnectAll ();
+    SfbConnectStorage ();
     return EFI_SUCCESS;
   }
 
@@ -139,7 +228,7 @@ SfbStartFatStack (VOID)
 
   mSfbFatStackStarted = TRUE;
 
-  SfbConnectAll ();
+  SfbConnectStorage ();
 
   return EFI_SUCCESS;
 }
