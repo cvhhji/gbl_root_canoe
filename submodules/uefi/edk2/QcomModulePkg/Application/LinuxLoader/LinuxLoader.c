@@ -84,7 +84,7 @@
 #define MAX_APP_STR_LEN 64
 #define MAX_NUM_FS 10
 #define DEFAULT_STACK_CHK_GUARD 0xc0c0c0c0
-#define BOOT_MENU_KEY_TIMEOUT_MS 1000
+#define BOOT_MENU_KEY_TIMEOUT_MS 2000
 
 
 
@@ -150,20 +150,17 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
   }
 
 
-  WaitList[0] = gST->ConIn->WaitForKey;
-  WaitList[1] = TimerEvent;
+  WaitList[0] = TimerEvent;
+  WaitList[1] = gST->ConIn->WaitForKey;
 
   while (TRUE) {
-    if (!EFI_ERROR (gBS->CheckEvent (TimerEvent))) {
-      break;
-    }
     Status = gBS->WaitForEvent (2, WaitList, &EventIndex);
     if (EFI_ERROR (Status)) {
       DEBUG ((EFI_D_ERROR, "WaitForEvent failed: %r\n", Status));
       break;
     }
 
-    if (EventIndex == 0) {
+    if (EventIndex == 1) {
 
       Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
       if (!EFI_ERROR (Status)) {
@@ -187,9 +184,7 @@ WaitForVolumeUpKey (IN UINT32 TimeoutMs)
   }
 
 
-  gBS->SetTimer (TimerEvent, TimerCancel, 0);
   gBS->CloseEvent (TimerEvent);
-  gST->ConIn->Reset (gST->ConIn, FALSE);
 
   return KeyDetected;
 }
@@ -259,61 +254,11 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   DEBUG ((EFI_D_INFO, "SFB: power-on volume-up detected=%u\n", MenuRequested));
 
   {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     Status = SfbStartFatStack ();
     if (EFI_ERROR (Status)) {
       DEBUG ((EFI_D_ERROR, "Unable to start the FAT stack: %r\n", Status));
     }
-    Status = SfbConfigStoreMount ();
-    if (EFI_ERROR (Status)) {
-      DEBUG ((EFI_D_ERROR, "Booting without a config store: %r\n", Status));
-    }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    SfbInitializeText ();
-    DEBUG ((EFI_D_INFO, "SFB: menu configuration ready after %Lu ms\n",
-            GetTimerCountms () - EntryStartedMs));
     SfbRunStartup ((BOOLEAN)(MenuRequested != 0));
-
-
-
-
-
-
-
 
     while (TRUE) {
       SfbShowEnteringMenu ();

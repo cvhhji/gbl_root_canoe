@@ -710,7 +710,6 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
   CHAR16      *ExitData = NULL;
   UINTN       ExitDataSize = 0;
   BOOLEAN     Fixups;
-  BOOLEAN     RestoreConfig = FALSE;
 
   if (NotPeImage != NULL) {
     *NotPeImage = FALSE;
@@ -780,38 +779,7 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
     }
   }
 
-  if (!Fixups) {
-    EFI_HANDLE ConfigVolume = NULL;
-    (VOID)SfbConfigStoreGetFs (NULL, &ConfigVolume);
-    if (ConfigVolume != NULL && ConfigVolume != Entry->Volume) {
-      Status = SfbConfigStoreSuspend ();
-      if (EFI_ERROR (Status)) {
-        DEBUG ((EFI_D_ERROR, "SFB: config disk handoff failed: %r\n", Status));
-        (VOID)gBS->UnloadImage (ImageHandle);
-        (VOID)SfbConfigStoreMount ();
-        return Status;
-      }
-      RestoreConfig = TRUE;
-    }
-  }
-  if (gST->ConIn != NULL) {
-    gST->ConIn->Reset (gST->ConIn, FALSE);
-  }
   Status = gBS->StartImage (ImageHandle, &ExitDataSize, &ExitData);
-  if (RestoreConfig) {
-    EFI_STATUS Restore = SfbConfigStoreMount ();
-    if (!EFI_ERROR (Restore) && mSfbEntries != NULL) {
-      EFI_HANDLE Home = SfbStoreVolume ();
-      UINTN Index;
-      for (Index = 0; Index < mSfbEntries->Count; Index++) {
-        SfbResolveEntry (&mSfbEntries->Entry[Index], Home);
-      }
-    }
-    if (EFI_ERROR (Restore)) {
-      DEBUG ((EFI_D_ERROR, "SFB: config disk restore failed: %r\n", Restore));
-      if (!EFI_ERROR (Status)) Status = Restore;
-    }
-  }
   if (Fixups) {
     EFI_STATUS Restore = SfbMemFixupUninstall ();
     if (EFI_ERROR (Restore)) {
@@ -835,15 +803,58 @@ SfbLaunchEntry (IN CONST SFB_BOOT_ENTRY *Entry,
 
 
 
+typedef struct {
+  SFB_BOOT_ENTRY Entry;
+  BOOLEAN Tried;
+  BOOLEAN NotPeImage;
+  EFI_STATUS Status;
+} SFB_STARTUP_ATTEMPT;
+
+STATIC VOID SfbTryAndroid (SFB_STARTUP_ATTEMPT *Attempt)
+{
+  CHAR8 *Text = AllocateZeroPool (SFB_ENTRIES_MAX_BYTES + 1);
+  CONST CHAR8 *Cursor = Text;
+  CHAR8 Line[SFB_ENTRY_LINE_BYTES];
+  EFI_HANDLE Source = NULL;
+  SFB_BOOT_ENTRY *Entry = &Attempt->Entry;
+  UINTN Size = SFB_ENTRIES_MAX_BYTES;
+  EFI_STATUS Status;
+
+  if (Text == NULL) return;
+  Status = SfbConfigReadStartup (SFB_STORE_ENTRIES_PATH, Text, &Size, &Source);
+  if (!EFI_ERROR (Status) && Size > 0 && Size < SFB_ENTRIES_MAX_BYTES &&
+      SfbEntryNextLine (&Cursor, Line, sizeof (Line)) &&
+      SfbEntryParseLine (Line, &Entry->Spec) && Entry->Spec.HasAddress &&
+      Entry->Spec.Disk == 0x7ffffffe && Entry->Spec.Part == 0 &&
+      Entry->Spec.Args[0] == L'\0' &&
+      SfbEntryPathEqual (Entry->Spec.Path, L"\\efisp\\boot.efi")) {
+    SfbResolveEntry (Entry, NULL);
+  }
+  FreePool (Text);
+  if (Entry->DevicePath == NULL) return;
+  if (Entry->Volume == Source && SfbEntryPresent (Entry) &&
+      !SfbIsRunningImage (Source, Entry->Spec.Path)) {
+    DEBUG ((EFI_D_INFO, "SFB: Android startup without publishing settings disk\n"));
+    Attempt->Tried = TRUE;
+    Attempt->Status = SfbLaunchEntry (Entry, FALSE, &Attempt->NotPeImage);
+  }
+  FreePool (Entry->DevicePath);
+  Entry->DevicePath = NULL;
+}
+
 STATIC
 EFI_STATUS
 SfbStartupLaunch (IN  CONST SFB_BOOT_ENTRY *Entry,
                   OUT BOOLEAN              *NotPeImage,
                   IN  VOID                 *Context)
 {
-  EFI_STATUS  Status;
+  EFI_STATUS Status;
+  SFB_STARTUP_ATTEMPT *Attempt = Context;
 
-  (VOID)Context;
+  if (Attempt->Tried && SfbEntrySameTarget (&Attempt->Entry.Spec, &Entry->Spec)) {
+    *NotPeImage = Attempt->NotPeImage;
+    return Attempt->Status;
+  }
   Status = SfbLaunchEntry (Entry, FALSE, NotPeImage);
   if (*NotPeImage) {
     DEBUG ((EFI_D_ERROR, "SFB: dropping '%s': not a PE/COFF image\n",
@@ -917,40 +928,30 @@ STATIC VOID SfbImportSavedRecord (SFB_ENTRY_LIST *List, UINTN Slot, BOOLEAN Firs
 VOID
 SfbRunStartup (IN BOOLEAN MenuRequested)
 {
-  SFB_ENTRY_LIST  *List = SfbEntries ();
+  SFB_ENTRY_LIST *List = SfbEntries ();
+  SFB_STARTUP_ATTEMPT Attempt;
+  EFI_STATUS Status;
 
-  if (List == NULL) {
-    return;
+  ZeroMem (&Attempt, sizeof (Attempt));
+  if (!MenuRequested && List != NULL) SfbTryAndroid (&Attempt);
+  Status = SfbConfigStoreMount ();
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_ERROR, "Booting without a config store: %r\n", Status));
   }
-
-
+  SfbInitializeText ();
+  if (List == NULL) return;
   (VOID)SfbLoadStoredEntries (List);
-
-
   if (List->Count == 0) {
     (VOID)SfbUpdateEntries (List, NULL);
     SfbImportSavedRecord (List, SFB_STORE_CUSTOM, FALSE);
     SfbImportSavedRecord (List, SFB_STORE_DEFAULT, TRUE);
     (VOID)SfbWriteStoredEntries (List);
   }
-
-
-  if (List->Count == 0) {
-    return;
-  }
-
-
+  if (List->Count == 0) return;
   if (MenuRequested) {
     (VOID)SfbUpdateEntries (List, NULL);
     (VOID)SfbWriteStoredEntries (List);
     return;
   }
-
-
-
-
-
-  SfbEntryListBootInOrder (List, SfbStartupLaunch, SfbStartupStore, NULL);
-
-
+  SfbEntryListBootInOrder (List, SfbStartupLaunch, SfbStartupStore, &Attempt);
 }

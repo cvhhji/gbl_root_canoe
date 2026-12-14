@@ -149,22 +149,6 @@ SfbConfigBlobUnmount (IN OUT SFB_FAT_BLOB_MOUNT *Mount)
   return EFI_SUCCESS;
 }
 
-STATIC EFI_STATUS
-SfbConfigBlobPublish (IN OUT SFB_FAT_BLOB_MOUNT *Mount)
-{
-  EFI_STATUS Status;
-
-  if (Mount->Map == NULL || Mount->Path == NULL || !Mount->ImageDisk.Active)
-    return EFI_NOT_READY;
-  Status = gBS->InstallMultipleProtocolInterfaces (
-                  &Mount->Disk,
-                  &gEfiBlockIoProtocolGuid, &Mount->ImageDisk.Block,
-                  &gEfiDevicePathProtocolGuid, Mount->Path,
-                  NULL);
-  if (EFI_ERROR (Status)) return Status;
-  return SfbConfigConnectDisk (Mount->Disk);
-}
-
 STATIC
 EFI_STATUS
 SfbConfigMountOnVolume (IN EFI_HANDLE Volume, IN OUT SFB_FAT_BLOB_MOUNT *Mount)
@@ -293,18 +277,11 @@ STATIC BOOLEAN SfbConfigHandle (EFI_HANDLE Handle)
   return FALSE;
 }
 
-EFI_STATUS SfbConfigStoreMount (VOID)
+STATIC EFI_STATUS SfbConfigFind (EFI_HANDLE *Found, BOOLEAN *Borrowed)
 {
   EFI_HANDLE *Handles = NULL, Existing = NULL, Candidate = NULL;
   UINTN Count = 0, Index;
   EFI_STATUS Status;
-  mConfigStage = L"settings.fat: scan";
-  if (mConfig.Disk != NULL) {
-    return SfbConfigConnectDisk (mConfig.Disk);
-  }
-  if (mConfig.Map != NULL) {
-    return SfbConfigBlobPublish (&mConfig);
-  }
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
                                     NULL, &Count, &Handles);
   if (EFI_ERROR (Status)) return Status;
@@ -331,22 +308,57 @@ EFI_STATUS SfbConfigStoreMount (VOID)
     Root->Close (Root);
   }
   FreePool (Handles);
-  if (Existing != NULL) {
-    Status = SfbConfigConnectDisk (Existing);
-    if (EFI_ERROR (Status)) return Status;
-    mConfig.Disk = Existing;
-    mBorrowed = TRUE;
-    mConfigStage = NULL;
-    return EFI_SUCCESS;
-  }
-  if (Candidate == NULL) return EFI_NOT_FOUND;
-  return SfbConfigMountOnVolume (Candidate, &mConfig);
+  *Borrowed = (BOOLEAN)(Existing != NULL);
+  *Found = Existing != NULL ? Existing : Candidate;
+  return *Found == NULL ? EFI_NOT_FOUND : EFI_SUCCESS;
 }
 
-EFI_STATUS SfbConfigStoreSuspend (VOID)
+EFI_STATUS FatReadImageFile (EFI_FILE_PROTOCOL *Image, UINT64 Bytes, CHAR16 *Path,
+                             VOID *Buffer, UINTN *Size);
+
+EFI_STATUS SfbConfigReadStartup (CHAR16 *Path, VOID *Buffer, UINTN *Size, EFI_HANDLE *Source)
 {
-  if (mBorrowed) return EFI_ACCESS_DENIED;
-  return SfbConfigBlobUnpublish (&mConfig);
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs = NULL;
+  EFI_FILE_PROTOCOL *Root = NULL, *Image = NULL;
+  BOOLEAN Borrowed;
+  UINT64 Bytes = 0;
+  EFI_STATUS Status;
+
+  if (mConfig.Disk != NULL) return EFI_ALREADY_STARTED;
+  Status = SfbConfigFind (Source, &Borrowed);
+  if (EFI_ERROR (Status)) return Status;
+  if (Borrowed) return EFI_ALREADY_STARTED;
+  Status = gBS->HandleProtocol (*Source, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+  if (EFI_ERROR (Status) || Fs == NULL) return EFI_NOT_FOUND;
+  Status = Fs->OpenVolume (Fs, &Root);
+  if (EFI_ERROR (Status) || Root == NULL) return EFI_NOT_FOUND;
+  Status = Root->Open (Root, &Image, L"\\efisp\\settings.fat", EFI_FILE_MODE_READ, 0);
+  Root->Close (Root);
+  if (EFI_ERROR (Status) || Image == NULL) return EFI_NOT_FOUND;
+  Status = Image->SetPosition (Image, MAX_UINT64);
+  if (!EFI_ERROR (Status)) Status = Image->GetPosition (Image, &Bytes);
+  if (!EFI_ERROR (Status) && !Ext4ImageSizeValid (Bytes)) Status = EFI_UNSUPPORTED;
+  if (!EFI_ERROR (Status)) Status = FatReadImageFile (Image, Bytes, Path, Buffer, Size);
+  Image->Close (Image);
+  return Status;
+}
+
+EFI_STATUS SfbConfigStoreMount (VOID)
+{
+  EFI_HANDLE Volume;
+  BOOLEAN Borrowed;
+  EFI_STATUS Status;
+  mConfigStage = L"settings.fat: scan";
+  if (mConfig.Disk != NULL) return SfbConfigConnectDisk (mConfig.Disk);
+  Status = SfbConfigFind (&Volume, &Borrowed);
+  if (EFI_ERROR (Status)) return Status;
+  if (!Borrowed) return SfbConfigMountOnVolume (Volume, &mConfig);
+  Status = SfbConfigConnectDisk (Volume);
+  if (EFI_ERROR (Status)) return Status;
+  mConfig.Disk = Volume;
+  mBorrowed = TRUE;
+  mConfigStage = NULL;
+  return EFI_SUCCESS;
 }
 
 VOID SfbConfigStoreUnmount (VOID)

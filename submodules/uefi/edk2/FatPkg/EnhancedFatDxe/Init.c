@@ -8,27 +8,13 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 #include "Fat.h"
 
-/**
-
-  Allocates volume structure, detects FAT file system, installs protocol,
-  and initialize cache.
-
-  @param  Handle                - The handle of parent device.
-  @param  DiskIo                - The DiskIo of parent device.
-  @param  DiskIo2               - The DiskIo2 of parent device.
-  @param  BlockIo               - The BlockIo of parent device.
-
-  @retval EFI_SUCCESS           - Allocate a new volume successfully.
-  @retval EFI_OUT_OF_RESOURCES  - Can not allocate the memory.
-  @return Others                - Allocating a new volume failed.
-
-**/
-EFI_STATUS
-FatAllocateVolume (
+STATIC EFI_STATUS
+FatCreateVolume (
   IN  EFI_HANDLE                Handle,
   IN  EFI_DISK_IO_PROTOCOL      *DiskIo,
   IN  EFI_DISK_IO2_PROTOCOL     *DiskIo2,
-  IN  EFI_BLOCK_IO_PROTOCOL     *BlockIo
+  IN  EFI_BLOCK_IO_PROTOCOL     *BlockIo,
+  OUT EFI_SIMPLE_FILE_SYSTEM_PROTOCOL **PrivateFs OPTIONAL
   )
 {
   EFI_STATUS  Status;
@@ -75,6 +61,11 @@ FatAllocateVolume (
   if (EFI_ERROR (Status)) {
     goto Done;
   }
+  if (PrivateFs != NULL) {
+    Volume->Valid = TRUE;
+    *PrivateFs = &Volume->VolumeInterface;
+    return EFI_SUCCESS;
+  }
   //
   // Install our protocol interfaces on the device's handle
   //
@@ -98,6 +89,105 @@ Done:
     FatFreeVolume (Volume);
   }
 
+  return Status;
+}
+
+/**
+
+  Allocates volume structure, detects FAT file system, installs protocol,
+  and initialize cache.
+
+  @param  Handle                - The handle of parent device.
+  @param  DiskIo                - The DiskIo of parent device.
+  @param  DiskIo2               - The DiskIo2 of parent device.
+  @param  BlockIo               - The BlockIo of parent device.
+
+  @retval EFI_SUCCESS           - Allocate a new volume successfully.
+  @retval EFI_OUT_OF_RESOURCES  - Can not allocate the memory.
+  @return Others                - Allocating a new volume failed.
+
+**/
+EFI_STATUS
+FatAllocateVolume (
+  IN  EFI_HANDLE                Handle,
+  IN  EFI_DISK_IO_PROTOCOL      *DiskIo,
+  IN  EFI_DISK_IO2_PROTOCOL     *DiskIo2,
+  IN  EFI_BLOCK_IO_PROTOCOL     *BlockIo
+  )
+{
+  return FatCreateVolume (Handle, DiskIo, DiskIo2, BlockIo, NULL);
+}
+
+typedef struct {
+  EFI_DISK_IO_PROTOCOL Disk;
+  EFI_FILE_PROTOCOL *File;
+  UINT64 Bytes;
+} FAT_IMAGE_READER;
+
+STATIC EFI_STATUS EFIAPI
+FatImageRead (EFI_DISK_IO_PROTOCOL *Disk, UINT32 Id, UINT64 Offset, UINTN Size, VOID *Buffer)
+{
+  FAT_IMAGE_READER *Reader = (FAT_IMAGE_READER *)Disk;
+  EFI_STATUS Status;
+  UINTN Bytes = Size;
+
+  if (Offset > Reader->Bytes || Size > Reader->Bytes - Offset) return EFI_VOLUME_CORRUPTED;
+  Status = Reader->File->SetPosition (Reader->File, Offset);
+  if (EFI_ERROR (Status)) return Status;
+  Status = Reader->File->Read (Reader->File, &Bytes, Buffer);
+  if (EFI_ERROR (Status)) return Status;
+  return Bytes == Size ? EFI_SUCCESS : EFI_DEVICE_ERROR;
+}
+
+STATIC EFI_STATUS EFIAPI
+FatImageWrite (EFI_DISK_IO_PROTOCOL *Disk, UINT32 Id, UINT64 Offset, UINTN Size, VOID *Buffer)
+{
+  return EFI_WRITE_PROTECTED;
+}
+
+STATIC EFI_STATUS EFIAPI
+FatImageFlush (EFI_BLOCK_IO_PROTOCOL *Block)
+{
+  return EFI_SUCCESS;
+}
+
+EFI_STATUS
+FatReadImageFile (EFI_FILE_PROTOCOL *Image, UINT64 Bytes, CHAR16 *Path, VOID *Buffer, UINTN *Size)
+{
+  FAT_IMAGE_READER Reader = { { EFI_DISK_IO_PROTOCOL_REVISION, FatImageRead, FatImageWrite }, Image, Bytes };
+  EFI_BLOCK_IO_MEDIA Media = { 0 };
+  EFI_BLOCK_IO_PROTOCOL Block = { 0 };
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs = NULL;
+  EFI_FILE_PROTOCOL *Root = NULL, *File = NULL;
+  EFI_STATUS Status;
+  FAT_VOLUME *Volume;
+
+  if (Bytes < 512 || Bytes % 512 || gFatDriverBinding.DriverBindingHandle == NULL)
+    return EFI_NOT_READY;
+  Status = InitializeUnicodeCollationSupport (gFatDriverBinding.DriverBindingHandle);
+  if (EFI_ERROR (Status)) return Status;
+  Media.MediaPresent = TRUE;
+  Media.ReadOnly = TRUE;
+  Media.BlockSize = 512;
+  Media.LastBlock = Bytes / 512 - 1;
+  Block.Media = &Media;
+  Block.FlushBlocks = FatImageFlush;
+  Status = FatAcquireLockOrFail ();
+  if (EFI_ERROR (Status)) return Status;
+  Status = FatCreateVolume (NULL, &Reader.Disk, NULL, &Block, &Fs);
+  FatReleaseLock ();
+  if (EFI_ERROR (Status)) return Status;
+  Volume = VOLUME_FROM_VOL_INTERFACE (Fs);
+  Status = Fs->OpenVolume (Fs, &Root);
+  if (!EFI_ERROR (Status)) {
+    Status = Root->Open (Root, &File, Path, EFI_FILE_MODE_READ, 0);
+    if (!EFI_ERROR (Status)) {
+      Status = File->Read (File, Size, Buffer);
+      File->Close (File);
+    }
+    Root->Close (Root);
+  }
+  FatAbandonVolume (Volume);
   return Status;
 }
 
