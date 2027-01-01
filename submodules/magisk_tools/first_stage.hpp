@@ -164,6 +164,91 @@ static bool patch_init(std::string &data, bool &changed, std::string &error) {
     return true;
 }
 
+// Newer Android 16 init builds use larger stack frames and a different
+// instruction layout for the same first-stage AVB hooks. Keep the original
+// layout as the primary match and fall back to this one only when needed.
+static bool patch_init_v2(std::string &data, bool &changed, std::string &error) {
+    static const Word allow[] = {
+        {0xa9034ff4}, {0x910083fd}, {0xd53bd053}, {0xf9401668}, {0xf81f83a8},
+        {0x94000000, 0xfc000000}, {0x36000180}, {0x90000000, 0x9f00001f},
+        {0x91000000, 0xffc003ff}, {0x2a1f03e1}, {0x94000000, 0xfc000000},
+        {0x34000060}, {0x52800020}, {0x14000006}, {0x52800040}, {0xaa1f03e1},
+        {0x94000000, 0xfc000000}, {0x37000160}, {0x2a1f03e0}
+    };
+    static const Word tree[] = {
+        {0xd503233f}, {0xd10103ff}, {0xa9017bfd}, {0xa90257f6}, {0xa9034ff4},
+        {0x910043fd}, {0xd53bd054}, {0xaa0003e8}, {0x52800020}, {0xf9401689},
+        {0xf90007e9}, {0xb40006a1}, {0xb9404109}, {0x7100053f}, {0x54000640},
+        {0xa940290b}, {0xeb0b015f}, {0x540005e0}, {0x121f7929}, {0xaa0103f3},
+        {0x7100093f}
+    };
+    static const Word disabled[] = {
+        {0x52800040}, {0xaa1f03e1}, {0x94000000, 0xfc000000},
+        {0x2a0003e8}, {0x52800040}, {0x360004a8}
+    };
+    static const Word keys[] = {
+        {0xf90013f7}, {0xa90357f6}, {0xa9044ff4}, {0x910043fd}, {0xd53bd055},
+        {0xf94016a8}, {0xf90007e8}, {0xb9404008}, {0x121f7916}, {0x71000adf},
+        {0x540000c1}, {0xaa0103f3}, {0x52800080}, {0xaa1f03e1},
+        {0x94000000, 0xfc000000}, {0x370001c0}, {0xf94016a8}, {0xf94007e9},
+        {0x71000adf}, {0x1a9f17e0}
+    };
+    static const uint32_t allow_original[] = {0xd503233f, 0xd10103ff, 0xa9027bfd};
+    static const uint32_t keys_original[] = {0xd503233f, 0xd10143ff, 0xa9017bfd};
+    static const uint32_t replacement[] = {0xd503245f, 0x52800020, 0xd65f03c0};
+    std::vector<Segment> loads;
+    if (!segments(data, loads)) {
+        error = "First-stage init is not a supported ARM64 ELF";
+        return false;
+    }
+    std::vector<size_t> allow_hits, tree_hits, keys_hits;
+    for (const auto &load : loads) {
+        if (!(load.flags & PF_X)) continue;
+        for (size_t at = load.offset; contains(load.offset + load.size, at, 0x110); at += 4) {
+            if (matches(data, at + 12, allow) &&
+                (!memcmp(data.data() + at, allow_original, sizeof(allow_original)) ||
+                 !memcmp(data.data() + at, replacement, sizeof(replacement))) &&
+                string_reference(data, loads, load, at + 40, "/metadata/gsi/dsu/avb_enforce") &&
+                string_reference(data, loads, load, at + 192,
+                                 "Enforcing AVB verification when the device is unlocked")) allow_hits.push_back(at);
+            if (matches(data, at, tree) &&
+                (word(data, at + 84) == 0x54000461 || word(data, at + 84) == 0xd503201f) &&
+                matches(data, at + 88, disabled) &&
+                string_reference(data, loads, load, at + 180, "AVB HASHTREE disabled on: ") &&
+                word(data, at + 224) == 0x12000041) tree_hits.push_back(at);
+            if (matches(data, at + 12, keys) &&
+                (!memcmp(data.data() + at, keys_original, sizeof(keys_original)) ||
+                 !memcmp(data.data() + at, replacement, sizeof(replacement))) &&
+                string_reference(data, loads, load, at + 176,
+                                 "Top-level vbmeta is disabled, skip Hashtree setup for ")) keys_hits.push_back(at);
+        }
+    }
+    if (allow_hits.size() != 1 || tree_hits.size() != 1 || keys_hits.size() != 1) {
+        error = "Unsupported or ambiguous first-stage AVB functions (v2: " +
+                std::to_string(allow_hits.size()) + ", " + std::to_string(tree_hits.size()) +
+                ", " + std::to_string(keys_hits.size()) + ")";
+        return false;
+    }
+    std::array<std::array<size_t, 2>, 3> ranges = {{{allow_hits[0], 0x88}, {tree_hits[0], 0x110}, {keys_hits[0], 0x80}}};
+    for (size_t i = 0; i < ranges.size(); ++i) {
+        for (size_t j = i + 1; j < ranges.size(); ++j) {
+            if (ranges[i][0] < ranges[j][0] + ranges[j][1] &&
+                ranges[j][0] < ranges[i][0] + ranges[i][1]) {
+                error = "Overlapping first-stage functions";
+                return false;
+            }
+        }
+    }
+    changed = memcmp(data.data() + allow_hits[0], replacement, sizeof(replacement)) ||
+              memcmp(data.data() + keys_hits[0], replacement, sizeof(replacement)) ||
+              word(data, tree_hits[0] + 84) != 0xd503201f;
+    memcpy(data.data() + allow_hits[0], replacement, sizeof(replacement));
+    memcpy(data.data() + keys_hits[0], replacement, sizeof(replacement));
+    uint32_t nop = 0xd503201f;
+    memcpy(data.data() + tree_hits[0] + 84, &nop, sizeof(nop));
+    return true;
+}
+
 struct Entry {
     std::string_view name;
     size_t header;
@@ -250,7 +335,14 @@ static bool patch_cpio(std::string &cpio, bool &changed, std::string &entry_name
         target = real;
     }
     std::string content = cpio.substr(target->offset, target->size);
-    if (!patch_init(content, changed, error)) return false;
+    if (!patch_init(content, changed, error)) {
+        std::string v2_error;
+        if (!patch_init_v2(content, changed, v2_error)) {
+            error += " | " + v2_error;
+            return false;
+        }
+        error.clear();
+    }
     entry_name = target->name;
     memcpy(cpio.data() + target->offset, content.data(), content.size());
     if (target->checksum) {
